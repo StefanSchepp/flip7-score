@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Mobiler Punktehelfer für das Kartenspiel Flip 7 für bis zu 20 Spieler. Schnelle Direkteingabe, optionaler Karten-Rechner, Geber-Anzeige und einfache Korrekturen.">
+  <meta name="description" content="Mobiler Punktehelfer für das Kartenspiel Flip 7 für bis zu 18 Spieler. Schnelle Direkteingabe, optionaler Karten-Rechner, Geber-Anzeige und einfache Korrekturen.">
   <meta name="theme-color" content="#1E8C86">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,11 +22,19 @@
     (function () {
       try {
         var raw = localStorage.getItem('flip7_score_v1');
-        var saved = raw ? JSON.parse(raw).theme : 'system';
+        var parsed = raw ? JSON.parse(raw) : {};
+        var saved = parsed.theme || 'system';
+        var skin = parsed.skin === 'pink' ? 'pink' : 'default';
         var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.dataset.skin = skin;
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', dark ? '#0F1717' : '#1E8C86');
+        if (meta) {
+          var color = skin === 'pink'
+            ? (dark ? '#170F14' : '#D63384')
+            : (dark ? '#0F1717' : '#1E8C86');
+          meta.setAttribute('content', color);
+        }
       } catch (e) {}
     })();
   </script>
@@ -38,7 +46,7 @@
         <img src="icon.svg" alt="" class="brand-icon" width="36" height="36">
         <div class="brand-text">
           <h1>Flip 7 Score</h1>
-          <div class="brand-meta num" id="headerMeta">0 / 20 Spieler · Ziel: 200</div>
+          <div class="brand-meta num" id="headerMeta">0 / 18 Spieler · Ziel: 200</div>
         </div>
       </div>
 
@@ -120,7 +128,7 @@
           </button>
         </form>
         <div class="add-player-meta">
-          <span id="playerLimitInfo" class="num">0 von 20 Spielern</span>
+          <span id="playerLimitInfo" class="num">0 von 18 Spielern</span>
           <span id="dealerHint">Geber wandert automatisch</span>
         </div>
       </div>
@@ -141,7 +149,7 @@
       <div id="emptyState" class="empty-state">
         <img src="icon.svg" alt="" class="empty-state-icon" width="52" height="52">
         <h2>Bereit für Flip 7?</h2>
-        <p>Füge oben bis zu 20 Spieler hinzu oder starte direkt mit einer Schnellauswahl.</p>
+        <p>Füge oben bis zu 18 Spieler hinzu oder starte direkt mit einer Schnellauswahl.</p>
         <div class="quick-add-row">
           <button type="button" class="btn btn-secondary btn-sm quick-add-btn" data-count="4">4 Spieler</button>
           <button type="button" class="btn btn-secondary btn-sm quick-add-btn" data-count="6">6 Spieler</button>
@@ -316,6 +324,20 @@
         </div>
       </div>
 
+      <div class="field-group">
+        <span class="field-label">Farbschema</span>
+        <div class="theme-segmented skin-segmented" role="group" aria-label="Farbschema auswählen">
+          <button type="button" class="skin-seg-btn" data-skin-choice="default">
+            <span class="skin-dot skin-dot-default" aria-hidden="true"></span>
+            Standard
+          </button>
+          <button type="button" class="skin-seg-btn" data-skin-choice="pink">
+            <span class="skin-dot skin-dot-pink" aria-hidden="true"></span>
+            Pink
+          </button>
+        </div>
+      </div>
+
       <div class="divider"></div>
 
       <div class="field-group">
@@ -339,12 +361,25 @@
         </div>
       </div>
 
+      <div class="divider"></div>
+
+      <div class="field-group setting-toggle-row">
+        <div class="setting-toggle-copy">
+          <label for="trophyAnimationToggle" class="field-label" style="margin-bottom: 2px;">Siegesanimation</label>
+          <span class="setting-toggle-hint">Pokal-Animation und Funken beim Spielsieg anzeigen.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="trophyAnimationToggle" checked>
+          <span class="switch-slider" aria-hidden="true"></span>
+        </label>
+      </div>
+
       <div id="wakeLockSettingsSection" class="hidden">
         <div class="divider"></div>
-        <div class="field-group wake-lock-row">
-          <div class="wake-lock-copy">
+        <div class="field-group setting-toggle-row">
+          <div class="setting-toggle-copy">
             <label for="wakeLockToggle" class="field-label" style="margin-bottom: 2px;">Display wach halten</label>
-            <span class="wake-lock-hint">Verhindert, dass sich der Bildschirm am Spieltisch ausschaltet.</span>
+            <span class="setting-toggle-hint">Verhindert, dass sich der Bildschirm am Spieltisch ausschaltet.</span>
           </div>
           <label class="switch">
             <input type="checkbox" id="wakeLockToggle">

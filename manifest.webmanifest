@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Flip 7 Score",
   "short_name": "Flip 7",
-  "description": "Mobiler Punktehelfer für das Kartenspiel Flip 7 (bis zu 20 Spieler).",
+  "description": "Mobiler Punktehelfer für das Kartenspiel Flip 7 (bis zu 18 Spieler).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

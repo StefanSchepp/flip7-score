@@ -1,11 +1,11 @@
 # Flip 7 Score
 
-Ein schlanker, mobil-optimierter Punktehelfer für das Kartenspiel **Flip 7** (bis zu **20 Spieler**).  
+Ein schlanker, mobil-optimierter Punktehelfer für das Kartenspiel **Flip 7** (bis zu **18 Spieler**).  
 Komplett in reinem HTML, CSS und JavaScript — ohne Build-Prozess, ohne Backend, ohne Cookies.
 
 ## Funktionen
 
-- **Bis zu 20 Spieler:** Schnell anlegen, umbenennen, sortieren oder auch während der Partie ergänzen.
+- **Bis zu 18 Spieler:** Schnell anlegen, umbenennen, sortieren oder auch während der Partie ergänzen.
 - **Direkteingabe & optionaler Karten-Rechner:**
   - Schnelle Zahleneingabe (`Enter` springt direkt zum nächsten Spieler) + **`Verzockt (0)`-Button**.
   - **Karten-Rechner** pro Spieler nach offizieller Flip-7-Wertung: Zahlenkarten `0–12`, `×2` (verdoppelt nur die Zahlenkarten), Bonuskarten `+2` bis `+10` und automatischer **Flip 7 Bonus (`+15`)** bei 7 verschiedenen Zahlenkarten.

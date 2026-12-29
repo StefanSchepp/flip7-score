@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const MAX_PLAYERS = 20;
+  const MAX_PLAYERS = 18;
   const DEFAULT_TARGET_SCORE = 200;
   const MAX_ROUND_SCORE = 171;
   const STORAGE_KEY = 'flip7_score_v1';
@@ -81,6 +81,7 @@
     settingsModal: document.getElementById('settingsModal'),
     targetScoreInput: document.getElementById('targetScoreInput'),
     targetScoreError: document.getElementById('targetScoreError'),
+    trophyAnimationToggle: document.getElementById('trophyAnimationToggle'),
     wakeLockSettingsSection: document.getElementById('wakeLockSettingsSection'),
     wakeLockToggle: document.getElementById('wakeLockToggle'),
     newGameKeepPlayersBtn: document.getElementById('newGameKeepPlayersBtn'),
@@ -107,6 +108,7 @@
   let isHistoryNavigating = false;
   let historyNavFallbackTimer = null;
   let wakeLockSentinel = null;
+  let lastAnimatedWinKey = null;
   let toastTimer = null;
   let deferredInstallPrompt = null;
 
@@ -121,6 +123,8 @@
       targetScore: DEFAULT_TARGET_SCORE,
       sortBy: 'seat',
       theme: 'system',
+      skin: 'default',
+      trophyAnimation: true,
       keepScreenAwake: false,
     };
   }
@@ -143,6 +147,7 @@
         ? Math.max(0, Math.min(Number(parsed.dealerIndex) || 0, players.length - 1))
         : 0;
       const theme = ['system', 'light', 'dark'].includes(parsed.theme) ? parsed.theme : 'system';
+      const skin = parsed.skin === 'pink' ? 'pink' : 'default';
       return {
         players,
         rounds: parsed.rounds.filter((r) => r && r.scores && typeof r.scores === 'object'),
@@ -151,6 +156,8 @@
         targetScore,
         sortBy: parsed.sortBy === 'rank' ? 'rank' : 'seat',
         theme,
+        skin,
+        trophyAnimation: parsed.trophyAnimation !== false,
         keepScreenAwake: Boolean(parsed.keepScreenAwake),
       };
     } catch {
@@ -166,7 +173,7 @@
     }
   }
 
-  // --- Theme ---
+  // --- Theme & Skin ---
 
   function getEffectiveTheme() {
     if (state.theme === 'dark') return 'dark';
@@ -176,10 +183,15 @@
 
   function applyTheme() {
     const effective = getEffectiveTheme();
+    const skin = state.skin === 'pink' ? 'pink' : 'default';
     document.documentElement.dataset.theme = effective;
+    document.documentElement.dataset.skin = skin;
 
     if (dom.themeColorMeta) {
-      dom.themeColorMeta.setAttribute('content', effective === 'dark' ? '#0F1717' : '#1E8C86');
+      const themeColor = skin === 'pink'
+        ? (effective === 'dark' ? '#170F14' : '#D63384')
+        : (effective === 'dark' ? '#0F1717' : '#1E8C86');
+      dom.themeColorMeta.setAttribute('content', themeColor);
     }
 
     if (dom.themeIconSun && dom.themeIconMoon) {
@@ -195,6 +207,12 @@
 
     document.querySelectorAll('.theme-seg-btn').forEach((btn) => {
       const active = btn.dataset.themeChoice === state.theme;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    document.querySelectorAll('.skin-seg-btn').forEach((btn) => {
+      const active = btn.dataset.skinChoice === skin;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -545,6 +563,8 @@
       dom.statusBanner.classList.remove('hidden');
       dom.statusBanner.classList.toggle('tie-banner', outcome.isTie);
       if (outcome.isTie) {
+        lastAnimatedWinKey = null;
+        delete dom.statusBanner.dataset.renderKey;
         const names = outcome.leaders.map((p) => escapeHtml(p.name)).join(' & ');
         dom.statusBanner.innerHTML = `
           <div class="status-banner-head">
@@ -557,22 +577,65 @@
         `;
       } else {
         const winner = outcome.leaders[0];
-        dom.statusBanner.innerHTML = `
-          <div class="status-banner-head">
-            <div class="status-banner-icon" aria-hidden="true">🏆</div>
-            <div>
-              <h2>${escapeHtml(winner.name)} gewinnt mit ${outcome.maxScore} Punkten!</h2>
-              <p>Ziel von ${state.targetScore} Punkten erreicht. Du kannst direkt eine neue Partie starten.</p>
+        const winKey = `${winner.id}:${outcome.maxScore}:${state.rounds.length}`;
+        const animEnabled = state.trophyAnimation !== false;
+        const renderKey = `${winKey}:${winner.name}:${state.targetScore}:${animEnabled}`;
+
+        if (dom.statusBanner.dataset.renderKey !== renderKey) {
+          const shouldCelebrate = animEnabled && lastAnimatedWinKey !== winKey;
+          if (animEnabled) {
+            lastAnimatedWinKey = winKey;
+          }
+          const badgeClasses = [
+            'status-banner-icon',
+            'trophy-badge',
+            animEnabled ? 'has-trophy-shine' : '',
+            shouldCelebrate ? 'is-celebrating' : '',
+          ].filter(Boolean).join(' ');
+
+          const sparksHtml = shouldCelebrate
+            ? `
+              <span class="trophy-sparks" aria-hidden="true">
+                <span class="trophy-spark trophy-spark-1"></span>
+                <span class="trophy-spark trophy-spark-2"></span>
+                <span class="trophy-spark trophy-spark-3"></span>
+                <span class="trophy-spark trophy-spark-4"></span>
+                <span class="trophy-spark trophy-spark-5"></span>
+                <span class="trophy-spark trophy-spark-6"></span>
+              </span>
+            `
+            : '';
+
+          dom.statusBanner.dataset.renderKey = renderKey;
+          dom.statusBanner.innerHTML = `
+            <div class="status-banner-head">
+              <div class="${badgeClasses}" aria-hidden="true">
+                <span class="trophy-shine-clip"></span>
+                <svg class="trophy-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 21h8"/>
+                  <path d="M12 17v4"/>
+                  <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" fill="currentColor" fill-opacity="0.22"/>
+                  <path d="M7 6H4a1 1 0 0 0-1 1v1a4 4 0 0 0 4 4"/>
+                  <path d="M17 6h3a1 1 0 0 1 1 1v1a4 4 0 0 1-4 4"/>
+                </svg>
+                ${sparksHtml}
+              </div>
+              <div>
+                <h2>${escapeHtml(winner.name)} gewinnt mit ${outcome.maxScore} Punkten!</h2>
+                <p>Ziel von ${state.targetScore} Punkten erreicht. Du kannst direkt eine neue Partie starten.</p>
+              </div>
             </div>
-          </div>
-          <div class="status-banner-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="bannerNewGameBtn">Neue Partie (gleiche Spieler)</button>
-          </div>
-        `;
-        const btn = document.getElementById('bannerNewGameBtn');
-        if (btn) btn.addEventListener('click', startNewGameKeepPlayers);
+            <div class="status-banner-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="bannerNewGameBtn">Neue Partie (gleiche Spieler)</button>
+            </div>
+          `;
+          const btn = document.getElementById('bannerNewGameBtn');
+          if (btn) btn.addEventListener('click', startNewGameKeepPlayers);
+        }
       }
     } else {
+      lastAnimatedWinKey = null;
+      delete dom.statusBanner.dataset.renderKey;
       dom.statusBanner.classList.add('hidden');
       dom.statusBanner.innerHTML = '';
     }
@@ -987,6 +1050,8 @@
     state.targetScore = fresh.targetScore;
     state.sortBy = fresh.sortBy;
     state.theme = fresh.theme;
+    state.skin = fresh.skin;
+    state.trophyAnimation = fresh.trophyAnimation;
     state.keepScreenAwake = fresh.keepScreenAwake;
     activeTab = 'play';
     try {
@@ -1416,6 +1481,9 @@
       dom.targetScoreInput.classList.remove('is-invalid-val');
       dom.targetScoreInput.setAttribute('aria-invalid', 'false');
       dom.targetScoreError.classList.add('hidden');
+      if (dom.trophyAnimationToggle) {
+        dom.trophyAnimationToggle.checked = state.trophyAnimation !== false;
+      }
       if (dom.wakeLockToggle) {
         dom.wakeLockToggle.checked = Boolean(state.keepScreenAwake);
       }
@@ -1444,6 +1512,18 @@
         applyTheme();
         const labels = { system: 'System-Standard', light: 'Heller Modus', dark: 'Dunkler Modus' };
         showToast(`Darstellung: ${labels[choice]}`);
+      });
+    });
+
+    // Skin selector in Options modal (Standard / Pink)
+    document.querySelectorAll('.skin-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.skinChoice;
+        if (!['default', 'pink'].includes(choice)) return;
+        state.skin = choice;
+        saveState();
+        applyTheme();
+        showToast(choice === 'pink' ? 'Farbschema: Pink' : 'Farbschema: Standard');
       });
     });
 
@@ -1509,6 +1589,18 @@
         }
       });
     });
+
+    if (dom.trophyAnimationToggle) {
+      dom.trophyAnimationToggle.addEventListener('change', () => {
+        state.trophyAnimation = dom.trophyAnimationToggle.checked;
+        if (state.trophyAnimation) {
+          lastAnimatedWinKey = null;
+        }
+        saveState();
+        render();
+        showToast(state.trophyAnimation ? 'Siegesanimation aktiviert' : 'Siegesanimation deaktiviert');
+      });
+    }
 
     if (dom.wakeLockToggle) {
       dom.wakeLockToggle.addEventListener('change', async () => {
