@@ -82,8 +82,13 @@
     rulesModal: document.getElementById('rulesModal'),
     openRulesBtn: document.getElementById('openRulesBtn'),
     openSettingsBtn: document.getElementById('openSettingsBtn'),
+    themeToggleBtn: document.getElementById('themeToggleBtn'),
+    themeIconSun: document.getElementById('themeIconSun'),
+    themeIconMoon: document.getElementById('themeIconMoon'),
+    themeColorMeta: document.querySelector('meta[name="theme-color"]'),
   };
 
+  const darkModeMedia = window.matchMedia('(prefers-color-scheme: dark)');
   let toastTimer = null;
 
   // --- State Persistence ---
@@ -96,6 +101,7 @@
       dealerIndex: 0,
       targetScore: DEFAULT_TARGET_SCORE,
       sortBy: 'seat',
+      theme: 'system',
     };
   }
 
@@ -116,6 +122,7 @@
       const dealerIndex = players.length > 0
         ? Math.max(0, Math.min(Number(parsed.dealerIndex) || 0, players.length - 1))
         : 0;
+      const theme = ['system', 'light', 'dark'].includes(parsed.theme) ? parsed.theme : 'system';
       return {
         players,
         rounds: parsed.rounds.filter((r) => r && r.scores && typeof r.scores === 'object'),
@@ -123,6 +130,7 @@
         dealerIndex,
         targetScore,
         sortBy: parsed.sortBy === 'rank' ? 'rank' : 'seat',
+        theme,
       };
     } catch {
       return defaultState();
@@ -135,6 +143,40 @@
     } catch {
       // Ignore storage errors (e.g. private mode quota)
     }
+  }
+
+  // --- Theme ---
+
+  function getEffectiveTheme() {
+    if (state.theme === 'dark') return 'dark';
+    if (state.theme === 'light') return 'light';
+    return darkModeMedia.matches ? 'dark' : 'light';
+  }
+
+  function applyTheme() {
+    const effective = getEffectiveTheme();
+    document.documentElement.dataset.theme = effective;
+
+    if (dom.themeColorMeta) {
+      dom.themeColorMeta.setAttribute('content', effective === 'dark' ? '#141210' : '#D94E34');
+    }
+
+    if (dom.themeIconSun && dom.themeIconMoon) {
+      dom.themeIconSun.classList.toggle('hidden', effective !== 'dark');
+      dom.themeIconMoon.classList.toggle('hidden', effective === 'dark');
+    }
+
+    if (dom.themeToggleBtn) {
+      const nextLabel = effective === 'dark' ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln';
+      dom.themeToggleBtn.setAttribute('aria-label', nextLabel);
+      dom.themeToggleBtn.setAttribute('title', nextLabel);
+    }
+
+    document.querySelectorAll('.theme-seg-btn').forEach((btn) => {
+      const active = btn.dataset.themeChoice === state.theme;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
   }
 
   // --- Helpers ---
@@ -540,7 +582,7 @@
               aria-pressed="${isBusted}"
               title="Verzockt (0 Punkte)"
             >
-              0
+              Verzockt (0)
             </button>
             <button
               type="button"
@@ -741,12 +783,14 @@
     state.dealerIndex = fresh.dealerIndex;
     state.targetScore = fresh.targetScore;
     state.sortBy = fresh.sortBy;
+    state.theme = fresh.theme;
     activeTab = 'play';
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
       // ignore
     }
+    applyTheme();
     closeModal(dom.settingsModal);
     render();
     showToast('Alles zurückgesetzt');
@@ -1090,8 +1134,40 @@
     dom.openRulesBtn.addEventListener('click', () => openModal(dom.rulesModal));
     dom.openSettingsBtn.addEventListener('click', () => {
       dom.targetScoreInput.value = String(state.targetScore);
+      applyTheme();
       openModal(dom.settingsModal);
     });
+
+    // Quick theme toggle in header (switches between light & dark)
+    if (dom.themeToggleBtn) {
+      dom.themeToggleBtn.addEventListener('click', () => {
+        const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+        state.theme = next;
+        saveState();
+        applyTheme();
+        showToast(next === 'dark' ? 'Dunkler Modus aktiv' : 'Heller Modus aktiv');
+      });
+    }
+
+    // 3-way theme selector in Options modal (System / Hell / Dunkel)
+    document.querySelectorAll('.theme-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.themeChoice;
+        if (!['system', 'light', 'dark'].includes(choice)) return;
+        state.theme = choice;
+        saveState();
+        applyTheme();
+        const labels = { system: 'System-Standard', light: 'Heller Modus', dark: 'Dunkler Modus' };
+        showToast(`Darstellung: ${labels[choice]}`);
+      });
+    });
+
+    // React live when OS dark/light mode changes while set to System
+    if (typeof darkModeMedia.addEventListener === 'function') {
+      darkModeMedia.addEventListener('change', () => {
+        if (state.theme === 'system') applyTheme();
+      });
+    }
 
     dom.targetScoreInput.addEventListener('input', () => {
       const cleaned = sanitizeScoreString(dom.targetScoreInput.value);
@@ -1151,6 +1227,7 @@
 
   // --- Init ---
   initCalculatorGrid();
+  applyTheme();
   bindEvents();
   render();
 })();
