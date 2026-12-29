@@ -639,6 +639,10 @@ select {
   margin-bottom: 10px;
 }
 
+.player-card.is-finished .progress-row {
+  margin-bottom: 0;
+}
+
 .progress-track {
   flex: 1;
   min-width: 0;

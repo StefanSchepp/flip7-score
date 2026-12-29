@@ -502,16 +502,32 @@
 
     // Play Panel
     const hasPlayers = playerCount > 0;
+    const isGameOver = Boolean(outcome && !outcome.isTie);
+    const isTiebreaker = Boolean(outcome && outcome.isTie);
     dom.emptyState.classList.toggle('hidden', hasPlayers);
     dom.listToolbar.classList.toggle('hidden', !hasPlayers);
     dom.bottomBar.classList.toggle('hidden', !hasPlayers || activeTab !== 'play');
 
     if (hasPlayers) {
-      dom.roundPill.textContent = `Runde ${roundNumber}`;
-      dom.bottomBarTitle.textContent = `Runde ${roundNumber} abschließen`;
-      updateRoundProgressSummary();
+      if (isGameOver) {
+        const winner = outcome.leaders[0];
+        const roundCount = state.rounds.length;
+        dom.roundPill.textContent = 'Beendet';
+        dom.enteredCountLabel.textContent = `${roundCount} ${roundCount === 1 ? 'Runde' : 'Runden'} gespielt`;
+        dom.bottomBarTitle.textContent = 'Partie beendet';
+        dom.bottomBarSub.textContent = `${winner.name} gewinnt (${outcome.maxScore} Pkt.)`;
+        dom.bottomBarSub.classList.remove('is-error');
+        dom.finishRoundBtn.textContent = 'Neue Partie';
+      } else {
+        dom.roundPill.textContent = isTiebreaker ? 'Zusatzrunde' : `Runde ${roundNumber}`;
+        dom.bottomBarTitle.textContent = isTiebreaker
+          ? 'Zusatzrunde abschließen'
+          : `Runde ${roundNumber} abschließen`;
+        dom.finishRoundBtn.textContent = 'Runde speichern';
+        updateRoundProgressSummary();
+      }
 
-      renderPlayerList(totalsMap, ranksMap);
+      renderPlayerList(totalsMap, ranksMap, isGameOver);
     } else {
       dom.playerList.innerHTML = '';
     }
@@ -520,7 +536,7 @@
     renderHistory(totalsMap);
   }
 
-  function renderPlayerList(totalsMap, ranksMap) {
+  function renderPlayerList(totalsMap, ranksMap, isGameOver = false) {
     const orderedPlayers = state.sortBy === 'rank'
       ? [...state.players].sort((a, b) => {
           const diff = totalsMap.get(b.id) - totalsMap.get(a.id);
@@ -542,12 +558,12 @@
       const chipLabel = isRankSort ? `Platz ${rank}` : `Spieler ${seatNumber}`;
       const chipClass = isRankSort ? 'rank-chip num' : 'rank-chip is-seat num';
       const draftRaw = state.draftScores[player.id] ?? '';
-      const hasDraft = draftRaw !== '';
+      const hasDraft = !isGameOver && draftRaw !== '';
       const draftNum = hasDraft ? Number(draftRaw) : 0;
       const isBusted = hasDraft && draftNum === 0;
       const isInvalid = hasDraft && draftNum > MAX_ROUND_SCORE;
       const isLeader = maxScore > 0 && total === maxScore;
-      const isDealer = player.id === dealerPlayerId;
+      const isDealer = !isGameOver && player.id === dealerPlayerId;
       const pct = Math.min(100, Math.round((total / state.targetScore) * 100));
       const remaining = state.targetScore - total;
       const targetReached = remaining <= 0;
@@ -565,6 +581,7 @@
       const cardClasses = [
         'player-card',
         isLeader ? 'is-leader' : '',
+        isGameOver ? 'is-finished' : '',
         hasDraft && !isBusted && !isInvalid ? 'is-entered' : '',
         isBusted ? 'is-busted' : '',
         isInvalid ? 'is-invalid' : '',
@@ -585,29 +602,9 @@
         ? `<span class="dealer-badge" title="Aktueller Kartengeber">🃏 Geber</span>`
         : '';
 
-      return `
-        <article class="${cardClasses}" data-player-id="${player.id}">
-          <div class="player-top">
-            <div class="player-identity">
-              <span class="${chipClass}" title="${chipLabel}" aria-label="${chipLabel}">${chipText}</span>
-              <button type="button" class="player-name-btn" data-action="edit-player" data-player-id="${player.id}" title="Spieler bearbeiten">
-                ${escapeHtml(player.name)}
-              </button>
-              ${dealerHtml}
-            </div>
-            <div class="player-total-wrap">
-              ${deltaHtml}
-              <span class="player-total num">${total}</span>
-            </div>
-          </div>
-
-          <div class="progress-row">
-            <div class="progress-track" aria-hidden="true">
-              <div class="progress-fill ${targetReached ? 'reached' : ''}" style="width: ${pct}%"></div>
-            </div>
-            <span class="target-diff num ${targetReached ? 'reached' : ''}" title="${targetDiffTitle}">${targetDiffText}</span>
-          </div>
-
+      const controlsHtml = isGameOver
+        ? ''
+        : `
           <div class="score-controls">
             <div class="score-input-wrap">
               <label for="score_${player.id}" class="sr-only">Punkte für ${escapeHtml(player.name)}</label>
@@ -674,6 +671,31 @@
           <div class="score-error-hint${isInvalid ? '' : ' hidden'}" role="alert">
             Maximal ${MAX_ROUND_SCORE} Punkte pro Runde möglich.
           </div>
+        `;
+
+      return `
+        <article class="${cardClasses}" data-player-id="${player.id}">
+          <div class="player-top">
+            <div class="player-identity">
+              <span class="${chipClass}" title="${chipLabel}" aria-label="${chipLabel}">${chipText}</span>
+              <button type="button" class="player-name-btn" data-action="edit-player" data-player-id="${player.id}" title="Spieler bearbeiten">
+                ${escapeHtml(player.name)}
+              </button>
+              ${dealerHtml}
+            </div>
+            <div class="player-total-wrap">
+              ${deltaHtml}
+              <span class="player-total num">${total}</span>
+            </div>
+          </div>
+
+          <div class="progress-row">
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill ${targetReached ? 'reached' : ''}" style="width: ${pct}%"></div>
+            </div>
+            <span class="target-diff num ${targetReached ? 'reached' : ''}" title="${targetDiffTitle}">${targetDiffText}</span>
+          </div>
+          ${controlsHtml}
         </article>
       `;
     }).join('');
@@ -762,6 +784,11 @@
   function finishRound() {
     if (state.players.length === 0) return;
 
+    const existingOutcome = getGameOutcome(getPlayerTotalsMap());
+    if (existingOutcome && !existingOutcome.isTie) {
+      return;
+    }
+
     const invalidPlayers = getInvalidDraftPlayers();
     if (invalidPlayers.length > 0) {
       showToast(`Maximal ${MAX_ROUND_SCORE} Punkte pro Runde möglich`);
@@ -772,6 +799,12 @@
         firstInvalidInput.select();
       }
       return;
+    }
+
+    if (!hasUnsavedDrafts()) {
+      if (!confirm('Es wurden keine Punkte eingetragen. Runde trotzdem mit 0 Punkten für alle speichern?')) {
+        return;
+      }
     }
 
     const scores = {};
@@ -1037,8 +1070,15 @@
       }
     });
 
-    // Finish round
-    dom.finishRoundBtn.addEventListener('click', finishRound);
+    // Finish round / New game when finished
+    dom.finishRoundBtn.addEventListener('click', () => {
+      const outcome = getGameOutcome(getPlayerTotalsMap());
+      if (outcome && !outcome.isTie) {
+        startNewGameKeepPlayers();
+        return;
+      }
+      finishRound();
+    });
 
     // History table delegation
     dom.historyTable.addEventListener('click', (e) => {
