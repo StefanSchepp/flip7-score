@@ -92,7 +92,7 @@
     <!-- Play Panel -->
     <section id="panelPlay" role="tabpanel" aria-labelledby="tabPlay">
       <!-- Add Player Card -->
-      <div class="add-player-card">
+      <div id="addPlayerCard" class="add-player-card">
         <form id="addPlayerForm" class="add-player-form" autocomplete="off">
           <label for="playerNameInput" class="sr-only">Spielername</label>
           <input
@@ -265,6 +265,7 @@
         <div class="field-group">
           <label for="editPlayerNameInput" class="field-label">Name</label>
           <input type="text" id="editPlayerNameInput" class="text-input" maxlength="28" required>
+          <div id="editPlayerError" class="score-error-hint hidden" role="alert"></div>
         </div>
 
         <div class="field-group">
@@ -315,6 +316,9 @@
           class="text-input num"
           value="200"
         >
+        <div id="targetScoreError" class="score-error-hint hidden" role="alert">
+          Mindestens 10 Punkte erforderlich.
+        </div>
         <div class="preset-row">
           <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="100">100</button>
           <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="150">150</button>

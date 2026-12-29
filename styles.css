@@ -264,6 +264,32 @@ select {
   }
 }
 
+@media (max-width: 390px) {
+  .header-inner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  .brand-meta {
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .header-actions {
+    gap: 4px;
+  }
+
+  .icon-btn {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0 8px;
+  }
+}
+
 /* Main Container */
 .app-main {
   max-width: 780px;
@@ -339,9 +365,15 @@ select {
   gap: 12px;
 }
 
+.status-banner-head > div {
+  min-width: 0;
+  flex: 1;
+}
+
 .status-banner-icon {
   font-size: 1.6rem;
   line-height: 1;
+  flex-shrink: 0;
 }
 
 .status-banner h2 {
@@ -349,12 +381,14 @@ select {
   font-size: 1.05rem;
   font-weight: 800;
   color: var(--banner-title);
+  overflow-wrap: anywhere;
 }
 
 .status-banner p {
   margin: 0;
   font-size: 0.88rem;
   color: var(--banner-text);
+  overflow-wrap: anywhere;
 }
 
 .status-banner-actions {
@@ -380,6 +414,7 @@ select {
 }
 
 .text-input {
+  width: 100%;
   flex: 1;
   min-width: 0;
   min-height: 44px;
@@ -400,6 +435,17 @@ select {
   background: var(--surface);
 }
 
+.text-input.is-invalid-val {
+  border-color: var(--danger-border);
+  background: var(--danger-input-bg);
+  color: var(--danger);
+}
+
+.text-input.is-invalid-val:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
 .text-input::placeholder {
   color: var(--ink-muted);
 }
@@ -408,6 +454,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   margin-top: 8px;
   font-size: 0.8rem;
   color: var(--ink-muted);
@@ -824,6 +872,30 @@ select {
   color: var(--ink);
 }
 
+@media (max-width: 390px) {
+  .score-controls {
+    gap: 5px;
+  }
+
+  .score-input {
+    padding: 0 8px;
+  }
+
+  .bust-btn {
+    padding: 0 8px;
+    font-size: 0.78rem;
+  }
+
+  .calc-btn {
+    min-width: 40px;
+    padding: 0 8px;
+  }
+
+  .player-menu-btn {
+    min-width: 28px;
+  }
+}
+
 /* Sticky Bottom Action Bar */
 .bottom-bar {
   position: fixed;
@@ -848,15 +920,45 @@ select {
 }
 
 .bottom-bar-info {
+  min-width: 0;
+  flex: 1;
   font-size: 0.82rem;
   color: var(--ink-secondary);
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .bottom-bar-info strong {
   display: block;
   color: var(--ink);
   font-size: 0.9rem;
+}
+
+.bottom-bar-inner .btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 390px) {
+  .bottom-bar {
+    padding: 10px 12px calc(10px + var(--safe-bottom));
+  }
+
+  .bottom-bar-inner {
+    gap: 8px;
+  }
+
+  .bottom-bar-info {
+    font-size: 0.78rem;
+  }
+
+  .bottom-bar-info strong {
+    font-size: 0.86rem;
+  }
+
+  .bottom-bar-inner .btn {
+    padding: 0 14px;
+    font-size: 0.88rem;
+  }
 }
 
 /* Buttons */
@@ -1057,6 +1159,10 @@ select {
   pointer-events: auto;
 }
 
+#calcModal {
+  z-index: 55;
+}
+
 .modal-sheet {
   width: 100%;
   max-width: 520px;
@@ -1094,6 +1200,11 @@ select {
   margin-bottom: 14px;
 }
 
+.modal-head > div {
+  min-width: 0;
+  flex: 1;
+}
+
 .modal-head h2 {
   margin: 0;
   font-size: 1.1rem;
@@ -1104,9 +1215,11 @@ select {
   font-size: 0.84rem;
   color: var(--ink-muted);
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 .close-btn {
+  flex-shrink: 0;
   width: 38px;
   height: 38px;
   border-radius: 10px;
@@ -1237,6 +1350,10 @@ select {
   color: var(--gold-ink, #FFFFFF);
 }
 
+.mod-chip.flip7-chip.is-unavailable {
+  opacity: 0.52;
+}
+
 .modal-actions {
   display: flex;
   gap: 8px;
@@ -1245,6 +1362,22 @@ select {
 
 .modal-actions .btn {
   flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 440px) {
+  #calcModal .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  #calcModal .modal-actions .btn {
+    padding: 0 12px;
+    font-size: 0.9rem;
+  }
+
+  #calcApplyBtn {
+    flex: 1 1 100%;
+  }
 }
 
 /* Settings & Player Edit Forms */
@@ -1343,6 +1476,7 @@ select {
   transition: opacity 0.2s ease, transform 0.2s ease;
   max-width: calc(100vw - 32px);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .toast.show {

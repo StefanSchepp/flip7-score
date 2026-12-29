@@ -28,6 +28,7 @@
     historyCountBadge: document.getElementById('historyCountBadge'),
     panelPlay: document.getElementById('panelPlay'),
     panelHistory: document.getElementById('panelHistory'),
+    addPlayerCard: document.getElementById('addPlayerCard'),
     addPlayerForm: document.getElementById('addPlayerForm'),
     playerNameInput: document.getElementById('playerNameInput'),
     addPlayerBtn: document.getElementById('addPlayerBtn'),
@@ -71,6 +72,7 @@
     editPlayerModal: document.getElementById('editPlayerModal'),
     editPlayerForm: document.getElementById('editPlayerForm'),
     editPlayerNameInput: document.getElementById('editPlayerNameInput'),
+    editPlayerError: document.getElementById('editPlayerError'),
     movePlayerUpBtn: document.getElementById('movePlayerUpBtn'),
     movePlayerDownBtn: document.getElementById('movePlayerDownBtn'),
     setDealerBtn: document.getElementById('setDealerBtn'),
@@ -78,6 +80,7 @@
 
     settingsModal: document.getElementById('settingsModal'),
     targetScoreInput: document.getElementById('targetScoreInput'),
+    targetScoreError: document.getElementById('targetScoreError'),
     newGameKeepPlayersBtn: document.getElementById('newGameKeepPlayersBtn'),
     resetAllBtn: document.getElementById('resetAllBtn'),
 
@@ -91,6 +94,7 @@
   };
 
   const darkModeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+  const openModalStack = [];
   let toastTimer = null;
 
   // --- State Persistence ---
@@ -214,7 +218,7 @@
 
     dom.enteredCountLabel.textContent = `${enteredCount} / ${playerCount} eingetragen`;
     if (invalidCount > 0) {
-      dom.bottomBarSub.textContent = `Max. ${MAX_ROUND_SCORE} Punkte pro Runde möglich`;
+      dom.bottomBarSub.textContent = `Max. ${MAX_ROUND_SCORE} Pkt. pro Runde`;
       dom.bottomBarSub.classList.add('is-error');
     } else {
       dom.bottomBarSub.classList.remove('is-error');
@@ -223,6 +227,13 @@
         ? 'Alle Spieler eingetragen'
         : `${missingCount} offen (zählen als 0)`;
     }
+  }
+
+  function isDuplicatePlayerName(name, excludePlayerId = null) {
+    const normalized = name.trim().toLowerCase();
+    return state.players.some(
+      (p) => p.id !== excludePlayerId && p.name.trim().toLowerCase() === normalized
+    );
   }
 
   function getPlayerTotal(playerId) {
@@ -276,6 +287,11 @@
     };
   }
 
+  function isGameFinished() {
+    const outcome = getGameOutcome(getPlayerTotalsMap());
+    return Boolean(outcome && !outcome.isTie);
+  }
+
   function hasUnsavedDrafts() {
     return state.players.some((p) => {
       const v = state.draftScores[p.id];
@@ -304,14 +320,29 @@
   // --- Modals ---
 
   function openModal(modalEl) {
+    const existingIdx = openModalStack.indexOf(modalEl);
+    if (existingIdx !== -1) {
+      openModalStack.splice(existingIdx, 1);
+    }
+    openModalStack.push(modalEl);
     modalEl.classList.add('open');
     modalEl.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
   }
 
   function closeModal(modalEl) {
+    const idx = openModalStack.indexOf(modalEl);
+    if (idx !== -1) {
+      openModalStack.splice(idx, 1);
+    }
     modalEl.classList.remove('open');
     modalEl.setAttribute('aria-hidden', 'true');
+    if (modalEl === dom.settingsModal) {
+      dom.targetScoreInput.value = String(state.targetScore);
+      dom.targetScoreInput.classList.remove('is-invalid-val');
+      dom.targetScoreInput.setAttribute('aria-invalid', 'false');
+      dom.targetScoreError.classList.add('hidden');
+    }
     const anyOpen = document.querySelector('.modal-backdrop.open');
     if (!anyOpen) {
       document.body.style.overflow = '';
@@ -377,13 +408,16 @@
       btn.setAttribute('aria-pressed', String(selected));
     });
 
+    const hasSevenNumbers = calcState.numbers.size === 7;
     dom.calcModGrid.querySelectorAll('.mod-chip').forEach((btn) => {
       const mod = btn.dataset.mod;
       let selected = false;
       if (mod === 'x2') {
         selected = calcState.x2;
       } else if (mod === 'flip7') {
-        selected = calcState.flip7;
+        selected = hasSevenNumbers && calcState.flip7;
+        btn.classList.toggle('is-unavailable', !hasSevenNumbers);
+        btn.setAttribute('aria-disabled', String(!hasSevenNumbers));
       } else {
         selected = calcState.bonuses.has(Number(mod));
       }
@@ -422,6 +456,9 @@
       const round = state.rounds[calcContext.roundIndex];
       if (round) {
         round.scores[calcContext.playerId] = value;
+        if (isGameFinished()) {
+          state.draftScores = {};
+        }
         saveState();
         render();
         showToast('Rundenpunkte aktualisiert');
@@ -504,6 +541,9 @@
     const hasPlayers = playerCount > 0;
     const isGameOver = Boolean(outcome && !outcome.isTie);
     const isTiebreaker = Boolean(outcome && outcome.isTie);
+    if (dom.addPlayerCard) {
+      dom.addPlayerCard.classList.toggle('hidden', isGameOver);
+    }
     dom.emptyState.classList.toggle('hidden', hasPlayers);
     dom.listToolbar.classList.toggle('hidden', !hasPlayers);
     dom.bottomBar.classList.toggle('hidden', !hasPlayers || activeTab !== 'play');
@@ -763,12 +803,20 @@
   // --- Actions ---
 
   function addPlayer(name) {
+    if (isGameFinished()) {
+      showToast('Partie ist beendet — starte zuerst eine neue Partie');
+      return false;
+    }
     if (state.players.length >= MAX_PLAYERS) {
       showToast(`Maximal ${MAX_PLAYERS} Spieler möglich`);
       return false;
     }
     const trimmed = name.trim();
     if (!trimmed) return false;
+    if (isDuplicatePlayerName(trimmed)) {
+      showToast('Ein Spieler mit diesem Namen existiert bereits');
+      return false;
+    }
 
     const player = { id: createId(), name: trimmed };
     state.players.push(player);
@@ -855,7 +903,7 @@
   }
 
   function startNewGameKeepPlayers() {
-    if (state.rounds.length > 0 || hasUnsavedDrafts()) {
+    if (!isGameFinished() && (state.rounds.length > 0 || hasUnsavedDrafts())) {
       if (!confirm('Neue Partie mit den gleichen Spielern starten? Alle bisherigen Runden werden zurückgesetzt.')) {
         return;
       }
@@ -894,16 +942,41 @@
     showToast('Alles zurückgesetzt');
   }
 
+  function clearEditPlayerError() {
+    dom.editPlayerNameInput.classList.remove('is-invalid-val');
+    dom.editPlayerNameInput.setAttribute('aria-invalid', 'false');
+    dom.editPlayerError.textContent = '';
+    dom.editPlayerError.classList.add('hidden');
+  }
+
+  function showEditPlayerError(message) {
+    dom.editPlayerNameInput.classList.add('is-invalid-val');
+    dom.editPlayerNameInput.setAttribute('aria-invalid', 'true');
+    dom.editPlayerError.textContent = message;
+    dom.editPlayerError.classList.remove('hidden');
+  }
+
+  function refreshEditPlayerControls(playerId) {
+    const idx = state.players.findIndex((p) => p.id === playerId);
+    if (idx < 0) return;
+    const finished = isGameFinished();
+    dom.movePlayerUpBtn.disabled = idx === 0;
+    dom.movePlayerDownBtn.disabled = idx === state.players.length - 1;
+    dom.setDealerBtn.disabled = finished || idx === state.dealerIndex;
+    dom.setDealerBtn.textContent = finished
+      ? 'Partie beendet'
+      : idx === state.dealerIndex
+        ? 'Aktueller Geber ✓'
+        : 'Als Geber setzen';
+  }
+
   function openEditPlayer(playerId) {
     const player = state.players.find((p) => p.id === playerId);
     if (!player) return;
     editingPlayerId = playerId;
-    const idx = state.players.indexOf(player);
     dom.editPlayerNameInput.value = player.name;
-    dom.movePlayerUpBtn.disabled = idx === 0;
-    dom.movePlayerDownBtn.disabled = idx === state.players.length - 1;
-    dom.setDealerBtn.disabled = idx === state.dealerIndex;
-    dom.setDealerBtn.textContent = idx === state.dealerIndex ? 'Aktueller Geber ✓' : 'Als Geber setzen';
+    clearEditPlayerError();
+    refreshEditPlayerControls(playerId);
     openModal(dom.editPlayerModal);
     setTimeout(() => dom.editPlayerNameInput.focus(), 60);
   }
@@ -1119,6 +1192,10 @@
       if (mod === 'x2') {
         calcState.x2 = !calcState.x2;
       } else if (mod === 'flip7') {
+        if (calcState.numbers.size < 7) {
+          showToast('Flip 7 (+15) gilt erst ab 7 verschiedenen Zahlenkarten');
+          return;
+        }
         calcState.flip7 = !calcState.flip7;
       } else {
         const val = Number(mod);
@@ -1166,6 +1243,9 @@
         return;
       }
       round.scores[editingCell.playerId] = cleaned === '' ? 0 : parseInt(cleaned, 10);
+      if (isGameFinished()) {
+        state.draftScores = {};
+      }
       saveState();
       closeModal(dom.editCellModal);
       editingCell = null;
@@ -1183,12 +1263,26 @@
     });
 
     // Edit Player modal
+    dom.editPlayerNameInput.addEventListener('input', () => {
+      clearEditPlayerError();
+    });
+
     dom.editPlayerForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const player = state.players.find((p) => p.id === editingPlayerId);
       if (!player) return;
       const trimmed = dom.editPlayerNameInput.value.trim();
-      if (!trimmed) return;
+      if (!trimmed) {
+        showEditPlayerError('Bitte einen Spielernamen eingeben.');
+        dom.editPlayerNameInput.focus();
+        return;
+      }
+      if (isDuplicatePlayerName(trimmed, player.id)) {
+        showEditPlayerError('Dieser Spielername existiert bereits.');
+        dom.editPlayerNameInput.focus();
+        dom.editPlayerNameInput.select();
+        return;
+      }
       player.name = trimmed;
       saveState();
       closeModal(dom.editPlayerModal);
@@ -1204,7 +1298,7 @@
       state.dealerIndex = Math.max(0, state.players.findIndex((p) => p.id === dealerId));
       saveState();
       render();
-      openEditPlayer(editingPlayerId);
+      refreshEditPlayerControls(editingPlayerId);
     });
 
     dom.movePlayerDownBtn.addEventListener('click', () => {
@@ -1215,16 +1309,17 @@
       state.dealerIndex = Math.max(0, state.players.findIndex((p) => p.id === dealerId));
       saveState();
       render();
-      openEditPlayer(editingPlayerId);
+      refreshEditPlayerControls(editingPlayerId);
     });
 
     dom.setDealerBtn.addEventListener('click', () => {
+      if (isGameFinished()) return;
       const idx = state.players.findIndex((p) => p.id === editingPlayerId);
       if (idx < 0) return;
       state.dealerIndex = idx;
       saveState();
-      closeModal(dom.editPlayerModal);
       render();
+      refreshEditPlayerControls(editingPlayerId);
       showToast(`${state.players[idx].name} ist jetzt Geber`);
     });
 
@@ -1258,6 +1353,9 @@
     dom.openRulesBtn.addEventListener('click', () => openModal(dom.rulesModal));
     dom.openSettingsBtn.addEventListener('click', () => {
       dom.targetScoreInput.value = String(state.targetScore);
+      dom.targetScoreInput.classList.remove('is-invalid-val');
+      dom.targetScoreInput.setAttribute('aria-invalid', 'false');
+      dom.targetScoreError.classList.add('hidden');
       applyTheme();
       openModal(dom.settingsModal);
     });
@@ -1297,8 +1395,15 @@
       const cleaned = sanitizeScoreString(dom.targetScoreInput.value);
       dom.targetScoreInput.value = cleaned;
       const val = parseInt(cleaned, 10);
-      if (!Number.isNaN(val) && val >= 10) {
+      const isInvalid = cleaned === '' || Number.isNaN(val) || val < 10;
+      dom.targetScoreInput.classList.toggle('is-invalid-val', isInvalid);
+      dom.targetScoreInput.setAttribute('aria-invalid', String(isInvalid));
+      dom.targetScoreError.classList.toggle('hidden', !isInvalid);
+      if (!isInvalid) {
         state.targetScore = val;
+        if (isGameFinished()) {
+          state.draftScores = {};
+        }
         saveState();
         render();
       }
@@ -1310,6 +1415,12 @@
         if (val >= 10) {
           state.targetScore = val;
           dom.targetScoreInput.value = String(val);
+          dom.targetScoreInput.classList.remove('is-invalid-val');
+          dom.targetScoreInput.setAttribute('aria-invalid', 'false');
+          dom.targetScoreError.classList.add('hidden');
+          if (isGameFinished()) {
+            state.draftScores = {};
+          }
           saveState();
           render();
           showToast(`Zielpunktzahl: ${val}`);
@@ -1335,14 +1446,14 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        document.querySelectorAll('.modal-backdrop.open').forEach(closeModal);
+      if (e.key === 'Escape' && openModalStack.length > 0) {
+        closeModal(openModalStack[openModalStack.length - 1]);
       }
     });
 
     // Warn on accidental reload/close while mid-round inputs are unsaved
     window.addEventListener('beforeunload', (e) => {
-      if (hasUnsavedDrafts()) {
+      if (hasUnsavedDrafts() && !isGameFinished()) {
         e.preventDefault();
         e.returnValue = '';
       }
