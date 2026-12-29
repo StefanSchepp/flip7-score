@@ -158,7 +158,7 @@
     document.documentElement.dataset.theme = effective;
 
     if (dom.themeColorMeta) {
-      dom.themeColorMeta.setAttribute('content', effective === 'dark' ? '#141210' : '#D94E34');
+      dom.themeColorMeta.setAttribute('content', effective === 'dark' ? '#0F1717' : '#1E8C86');
     }
 
     if (dom.themeIconSun && dom.themeIconMoon) {

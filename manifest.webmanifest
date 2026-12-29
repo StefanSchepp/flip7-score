@@ -4,8 +4,8 @@
   "description": "Mobiler Punktehelfer für das Kartenspiel Flip 7 (bis zu 20 Spieler).",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#FAF8F4",
-  "theme_color": "#D94E34",
+  "background_color": "#FAF7F0",
+  "theme_color": "#1E8C86",
   "lang": "de",
   "icons": [
     {
