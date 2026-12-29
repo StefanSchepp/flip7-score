@@ -13,16 +13,19 @@ Komplett in reinem HTML, CSS und JavaScript — ohne Build-Prozess, ohne Backend
 - **Zielpunktzahl & Spielende:** Standardmäßig `200` Punkte (frei anpassbar). Erkennt automatisch Gewinner sowie Gleichstände an der Spitze (Hinweis auf Zusatzrunde).
 - **Korrekturen jederzeit möglich:** Im Tab **Verlauf & Korrektur** lässt sich jede einzelne Runde pro Spieler antippen und direkt oder per Karten-Rechner ändern. Zudem lässt sich die letzte Runde komplett rückgängig machen.
 - **100 % lokal (`localStorage`):** Der Spielstand bleibt lokal im Browser erhalten (z. B. bei App-Wechsel auf Android/iPhone), wird niemals an einen Server gesendet und lässt sich jederzeit zurücksetzen.
+- **Installierbare Web-App (PWA) & Offline-fähig:** Kann auf Android (Chrome/Edge → *App installieren*) und iPhone/iPad (Safari → *Teilen → Zum Home-Bildschirm*) als App installiert werden und funktioniert dank Service Worker komplett offline.
 
 ## Deployment (z. B. `https://flip7.schepp-it.de`)
 
-Es ist kein Build-Schritt notwendig. Alle statischen Dateien im Repository-Wurzelverzeichnis können direkt auf einen beliebigen Webserver (Nginx, Apache, Caddy, GitHub Pages, Cloudflare Pages etc.) kopiert werden:
+Es ist kein Build-Schritt notwendig. Alle statischen Dateien im Repository-Wurzelverzeichnis können direkt auf einen beliebigen Webserver (Nginx, Apache, Caddy, GitHub Pages, Cloudflare Pages etc., mit HTTPS für PWA-Funktionen) kopiert werden:
 
 - `index.html`
 - `styles.css`
 - `app.js`
+- `sw.js`
 - `icon.svg`
 - `manifest.webmanifest`
+- `icons/` (`apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-192.png`, `icon-maskable-512.png`)
 
 Zum lokalen Testen genügt z. B.:
 

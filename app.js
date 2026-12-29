@@ -87,6 +87,11 @@
     rulesModal: document.getElementById('rulesModal'),
     openRulesBtn: document.getElementById('openRulesBtn'),
     openSettingsBtn: document.getElementById('openSettingsBtn'),
+    installAppBtn: document.getElementById('installAppBtn'),
+    installSettingsSection: document.getElementById('installSettingsSection'),
+    installSettingsText: document.getElementById('installSettingsText'),
+    installSettingsBtn: document.getElementById('installSettingsBtn'),
+    installIosModal: document.getElementById('installIosModal'),
     themeToggleBtn: document.getElementById('themeToggleBtn'),
     themeIconSun: document.getElementById('themeIconSun'),
     themeIconMoon: document.getElementById('themeIconMoon'),
@@ -96,6 +101,7 @@
   const darkModeMedia = window.matchMedia('(prefers-color-scheme: dark)');
   const openModalStack = [];
   let toastTimer = null;
+  let deferredInstallPrompt = null;
 
   // --- State Persistence ---
 
@@ -1460,9 +1466,127 @@
     });
   }
 
+  // --- PWA Install & Offline Service Worker ---
+
+  function isStandaloneMode() {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function isIosDevice() {
+    const ua = window.navigator.userAgent || '';
+    const isTouchMac =
+      window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1;
+    return /iphone|ipad|ipod/i.test(ua) || isTouchMac;
+  }
+
+  function updateInstallUi() {
+    if (!dom.installAppBtn || !dom.installSettingsSection) return;
+
+    if (isStandaloneMode()) {
+      dom.installAppBtn.classList.add('hidden');
+      dom.installSettingsSection.classList.add('hidden');
+      return;
+    }
+
+    if (deferredInstallPrompt) {
+      dom.installAppBtn.classList.remove('hidden');
+      dom.installSettingsSection.classList.remove('hidden');
+      dom.installSettingsText.textContent =
+        'Installiere Flip 7 Score direkt als App für Vollbild-Ansicht und Offline-Nutzung.';
+      dom.installSettingsBtn.textContent = 'App installieren';
+      dom.installSettingsBtn.classList.remove('hidden');
+      return;
+    }
+
+    if (isIosDevice()) {
+      dom.installAppBtn.classList.remove('hidden');
+      dom.installSettingsSection.classList.remove('hidden');
+      dom.installSettingsText.textContent =
+        'Auf iPhone/iPad in Safari über „Teilen → Zum Home-Bildschirm“ als App hinzufügen.';
+      dom.installSettingsBtn.textContent = 'Anleitung anzeigen';
+      dom.installSettingsBtn.classList.remove('hidden');
+      return;
+    }
+
+    // Other mobile/desktop browsers without beforeinstallprompt (e.g. Firefox)
+    dom.installAppBtn.classList.add('hidden');
+    dom.installSettingsSection.classList.remove('hidden');
+    dom.installSettingsText.textContent =
+      'Über das Browser-Menü („App installieren“ oder „Zum Startbildschirm hinzufügen“) kannst du Flip 7 Score offline nutzen.';
+    dom.installSettingsBtn.classList.add('hidden');
+  }
+
+  async function handleInstallClick() {
+    if (deferredInstallPrompt) {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          if (openModalStack.includes(dom.settingsModal)) {
+            closeModal(dom.settingsModal);
+          }
+          showToast('App wird installiert…');
+        }
+      } catch {
+        // Ignore prompt errors
+      }
+      updateInstallUi();
+      return;
+    }
+
+    if (isIosDevice() && dom.installIosModal) {
+      if (openModalStack.includes(dom.settingsModal)) {
+        closeModal(dom.settingsModal);
+      }
+      openModal(dom.installIosModal);
+    }
+  }
+
+  function initPwa() {
+    if (dom.installAppBtn) {
+      dom.installAppBtn.addEventListener('click', handleInstallClick);
+    }
+    if (dom.installSettingsBtn) {
+      dom.installSettingsBtn.addEventListener('click', handleInstallClick);
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallUi();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      updateInstallUi();
+      showToast('Flip 7 Score wurde installiert');
+    });
+
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
+    if (typeof standaloneMedia.addEventListener === 'function') {
+      standaloneMedia.addEventListener('change', updateInstallUi);
+    }
+
+    updateInstallUi();
+
+    if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+          // Service Worker registration failed (e.g., private mode or unsupported origin)
+        });
+      });
+    }
+  }
+
   // --- Init ---
   initCalculatorGrid();
   applyTheme();
   bindEvents();
+  initPwa();
   render();
 })();

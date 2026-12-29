@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Mobiler Punktehelfer für das Kartenspiel Flip 7 für bis zu 20 Spieler. Schnelle Direkteingabe, optionaler Karten-Rechner, Geber-Anzeige und einfache Korrekturen.">
   <meta name="theme-color" content="#1E8C86">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Flip 7 Score">
   <title>Flip 7 Score — Punktehelfer</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,6 +25,8 @@
         var saved = raw ? JSON.parse(raw).theme : 'system';
         var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', dark ? '#0F1717' : '#1E8C86');
       } catch (e) {}
     })();
   </script>
@@ -39,6 +43,14 @@
       </div>
 
       <div class="header-actions">
+        <button type="button" class="icon-btn icon-btn-install hidden" id="installAppBtn" aria-label="App installieren" title="App installieren">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span class="icon-btn-label">App</span>
+        </button>
         <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Darstellung wechseln" title="Hell / Dunkel wechseln">
           <svg id="themeIconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="5"/>
@@ -339,6 +351,49 @@
             Alles zurücksetzen (auch Spieler löschen)
           </button>
         </div>
+      </div>
+
+      <div id="installSettingsSection" class="hidden">
+        <div class="divider"></div>
+        <div class="field-group" style="margin-bottom: 0;">
+          <span class="field-label">Als App nutzen (Offline-fähig)</span>
+          <p id="installSettingsText" class="install-hint-text">
+            Installiere Flip 7 Score auf deinem Startbildschirm für Vollbild-Ansicht und Offline-Nutzung.
+          </p>
+          <button type="button" class="btn btn-primary btn-full hidden" id="installSettingsBtn">
+            App installieren
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS Install Guide Modal -->
+  <div id="installIosModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="installIosTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="installIosTitle">Als App installieren</h2>
+          <div class="modal-subtitle">iPhone &amp; iPad (Safari)</div>
+        </div>
+        <button type="button" class="close-btn" data-close-modal="installIosModal" aria-label="Schließen">&times;</button>
+      </div>
+      <ol class="install-steps">
+        <li>
+          Tippe in Safari unten auf das <strong>Teilen-Symbol</strong>
+          <span class="ios-share-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+              <polyline points="16 6 12 2 8 6"/>
+              <line x1="12" y1="2" x2="12" y2="15"/>
+            </svg>
+          </span>.
+        </li>
+        <li>Wähle <strong>„Zum Home-Bildschirm“</strong> und bestätige mit <strong>„Hinzufügen“</strong>.</li>
+      </ol>
+      <p class="install-hint-text">Danach startet Flip 7 Score im Vollbild mit eigenem Icon und funktioniert auch offline.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" data-close-modal="installIosModal">Verstanden</button>
       </div>
     </div>
   </div>
