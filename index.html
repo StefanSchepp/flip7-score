@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Mobiler Punktehelfer für das Kartenspiel Flip 7 für bis zu 20 Spieler. Schnelle Direkteingabe, optionaler Karten-Rechner, Geber-Anzeige und einfache Korrekturen.">
+  <meta name="theme-color" content="#D94E34">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Flip 7 Score">
+  <title>Flip 7 Score — Punktehelfer</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="icon.svg" alt="" class="brand-icon" width="36" height="36">
+        <div class="brand-text">
+          <h1>Flip 7 Score</h1>
+          <div class="brand-meta num" id="headerMeta">0 / 20 Spieler · Ziel: 200</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="openRulesBtn" aria-label="Punkteregeln anzeigen" title="Punkteregeln">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <span class="icon-btn-label">Regeln</span>
+        </button>
+        <button type="button" class="icon-btn" id="openSettingsBtn" aria-label="Einstellungen und Spiel zurücksetzen" title="Einstellungen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span class="icon-btn-label">Optionen</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- Winner / Tiebreaker Banner -->
+    <section id="statusBanner" class="status-banner hidden" aria-live="polite"></section>
+
+    <!-- View Tabs -->
+    <div class="tabs-bar" role="tablist" aria-label="Ansichten">
+      <button type="button" class="tab-btn" role="tab" id="tabPlay" aria-selected="true" aria-controls="panelPlay">
+        Punkte
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tabHistory" aria-selected="false" aria-controls="panelHistory">
+        Verlauf
+        <span class="tab-badge num" id="historyCountBadge">0</span>
+      </button>
+    </div>
+
+    <!-- Play Panel -->
+    <section id="panelPlay" role="tabpanel" aria-labelledby="tabPlay">
+      <!-- Add Player Card -->
+      <div class="add-player-card">
+        <form id="addPlayerForm" class="add-player-form" autocomplete="off">
+          <label for="playerNameInput" class="sr-only">Spielername</label>
+          <input
+            type="text"
+            id="playerNameInput"
+            class="text-input"
+            placeholder="Spielername…"
+            maxlength="28"
+            enterkeyhint="done"
+          >
+          <button type="submit" class="btn btn-primary" id="addPlayerBtn">
+            + Hinzufügen
+          </button>
+        </form>
+        <div class="add-player-meta">
+          <span id="playerLimitInfo" class="num">0 von 20 Spielern</span>
+          <span id="dealerHint">Geber wandert automatisch</span>
+        </div>
+      </div>
+
+      <!-- List Toolbar -->
+      <div id="listToolbar" class="list-toolbar hidden">
+        <div class="round-label">
+          <span class="round-pill num" id="roundPill">Runde 1</span>
+          <span id="enteredCountLabel" class="num">0 / 0 eingetragen</span>
+        </div>
+        <div class="sort-toggle" role="group" aria-label="Sortierung">
+          <button type="button" class="sort-btn active" id="sortSeatBtn">Reihenfolge</button>
+          <button type="button" class="sort-btn" id="sortRankBtn">Rangliste</button>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="empty-state">
+        <img src="icon.svg" alt="" class="empty-state-icon" width="52" height="52">
+        <h2>Bereit für Flip 7?</h2>
+        <p>Füge oben bis zu 20 Spieler hinzu oder starte direkt mit einer Schnellauswahl.</p>
+        <div class="quick-add-row">
+          <button type="button" class="btn btn-secondary btn-sm quick-add-btn" data-count="4">4 Spieler</button>
+          <button type="button" class="btn btn-secondary btn-sm quick-add-btn" data-count="6">6 Spieler</button>
+          <button type="button" class="btn btn-secondary btn-sm quick-add-btn" data-count="8">8 Spieler</button>
+        </div>
+      </div>
+
+      <!-- Player List -->
+      <div id="playerList" class="player-list"></div>
+    </section>
+
+    <!-- History & Correction Panel -->
+    <section id="panelHistory" role="tabpanel" aria-labelledby="tabHistory" class="hidden">
+      <div id="historyEmpty" class="empty-state">
+        <h2>Noch keine abgeschlossene Runde</h2>
+        <p>Sobald die erste Runde abgeschlossen ist, kannst du hier jeden einzelnen Wert antippen und korrigieren.</p>
+      </div>
+
+      <div id="historyCard" class="history-card hidden">
+        <div class="history-header">
+          <span class="history-hint">Tippe auf einen Wert, um ihn zu korrigieren.</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="undoLastRoundBtn">
+            Letzte Runde rückgängig
+          </button>
+        </div>
+        <div class="table-scroll">
+          <table class="history-table" id="historyTable"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sticky Bottom Action Bar -->
+  <div id="bottomBar" class="bottom-bar hidden">
+    <div class="bottom-bar-inner">
+      <div class="bottom-bar-info">
+        <strong id="bottomBarTitle" class="num">Runde 1 abschließen</strong>
+        <span id="bottomBarSub">Leere Felder zählen als 0</span>
+      </div>
+      <button type="button" class="btn btn-primary" id="finishRoundBtn">
+        Runde speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Card Calculator Modal -->
+  <div id="calcModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="calcModalTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="calcModalTitle">Karten-Rechner</h2>
+          <div id="calcModalSub" class="modal-subtitle"></div>
+        </div>
+        <button type="button" class="close-btn" data-close-modal="calcModal" aria-label="Schließen">&times;</button>
+      </div>
+
+      <div class="calc-summary">
+        <div id="calcFormula" class="calc-formula num">Karten antippen zum Berechnen</div>
+        <div id="calcResult" class="calc-result num">0</div>
+      </div>
+
+      <div class="calc-section-title">
+        <span>Zahlenkarten (0–12)</span>
+        <span id="calcNumberCount" class="num">0 / 7</span>
+      </div>
+      <div id="calcNumberGrid" class="card-grid"></div>
+
+      <div class="calc-section-title">
+        <span>Boni &amp; Modifikatoren</span>
+        <span>×2 gilt nur für Zahlen</span>
+      </div>
+      <div id="calcModGrid" class="mod-grid">
+        <button type="button" class="mod-chip" data-mod="x2">×2</button>
+        <button type="button" class="mod-chip" data-mod="2">+2</button>
+        <button type="button" class="mod-chip" data-mod="4">+4</button>
+        <button type="button" class="mod-chip" data-mod="6">+6</button>
+        <button type="button" class="mod-chip" data-mod="8">+8</button>
+        <button type="button" class="mod-chip" data-mod="10">+10</button>
+        <button type="button" class="mod-chip flip7-chip" data-mod="flip7">★ Flip 7 (+15)</button>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="calcBustBtn">Verzockt (0)</button>
+        <button type="button" class="btn btn-secondary" id="calcClearBtn">Leeren</button>
+        <button type="button" class="btn btn-primary" id="calcApplyBtn">Übernehmen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Past Round Correction Modal -->
+  <div id="editCellModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editCellTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h2 id="editCellTitle">Punktzahl korrigieren</h2>
+          <div id="editCellSub" class="modal-subtitle"></div>
+        </div>
+        <button type="button" class="close-btn" data-close-modal="editCellModal" aria-label="Schließen">&times;</button>
+      </div>
+
+      <form id="editCellForm" autocomplete="off">
+        <div class="field-group">
+          <label for="editCellInput" class="field-label">Neue Rundenpunkte</label>
+          <input
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            id="editCellInput"
+            class="score-input"
+            placeholder="0"
+          >
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="editCellCalcBtn">Karten-Rechner</button>
+          <button type="submit" class="btn btn-primary">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Player Modal -->
+  <div id="editPlayerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editPlayerTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="editPlayerTitle">Spieler bearbeiten</h2>
+        <button type="button" class="close-btn" data-close-modal="editPlayerModal" aria-label="Schließen">&times;</button>
+      </div>
+
+      <form id="editPlayerForm" autocomplete="off">
+        <div class="field-group">
+          <label for="editPlayerNameInput" class="field-label">Name</label>
+          <input type="text" id="editPlayerNameInput" class="text-input" maxlength="28" required>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Sitzreihenfolge &amp; Geber</span>
+          <div class="player-edit-order">
+            <button type="button" class="btn btn-secondary btn-sm" id="movePlayerUpBtn">↑ Nach oben</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="movePlayerDownBtn">↓ Nach unten</button>
+          </div>
+          <div class="player-edit-order">
+            <button type="button" class="btn btn-secondary btn-sm" id="setDealerBtn">Als Geber setzen</button>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger" id="deletePlayerBtn">Entfernen</button>
+          <button type="submit" class="btn btn-primary">Speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings & Reset Modal -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="settingsTitle">Optionen</h2>
+        <button type="button" class="close-btn" data-close-modal="settingsModal" aria-label="Schließen">&times;</button>
+      </div>
+
+      <div class="field-group">
+        <label for="targetScoreInput" class="field-label">Zielpunktzahl (Standard: 200)</label>
+        <input
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          id="targetScoreInput"
+          class="text-input num"
+          value="200"
+        >
+        <div class="preset-row">
+          <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="100">100</button>
+          <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="150">150</button>
+          <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="200">200</button>
+          <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="300">300</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="field-group">
+        <span class="field-label">Spiel neu starten</span>
+        <div class="modal-actions" style="margin-top: 6px; flex-direction: column;">
+          <button type="button" class="btn btn-secondary" id="newGameKeepPlayersBtn">
+            Neue Partie (Spieler behalten)
+          </button>
+          <button type="button" class="btn btn-danger" id="resetAllBtn">
+            Alles zurücksetzen (auch Spieler löschen)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rulesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rulesTitle" aria-hidden="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="rulesTitle">Flip 7 — Punkteregeln</h2>
+        <button type="button" class="close-btn" data-close-modal="rulesModal" aria-label="Schließen">&times;</button>
+      </div>
+      <ul class="rules-list">
+        <li><strong>Verzockt (doppelte Zahl):</strong> 0 Punkte in dieser Runde — auch Bonuskarten verfallen.</li>
+        <li><strong>Zahlenkarten (0–12):</strong> Zählen ihren aufgedruckten Wert. Die 0 gibt 0 Punkte, zählt aber für Flip 7 mit.</li>
+        <li><strong>×2-Bonuskarte:</strong> Verdoppelt <em>nur</em> die Summe deiner Zahlenkarten — nicht die +-Boni und nicht Flip 7.</li>
+        <li><strong>Plus-Bonuskarten (+2 bis +10):</strong> Werden nach dem Verdoppeln addiert (zählen auch ohne Zahlenkarten).</li>
+        <li><strong>Flip 7 (7 verschiedene Zahlen):</strong> Sofortiges Rundenende für alle plus <strong>+15 Extrapunkte</strong> (nicht verdoppelt).</li>
+        <li><strong>Spielende:</strong> Erreicht jemand am Rundenende mindestens <strong>200 Punkte</strong> (oder das eingestellte Ziel), gewinnt die höchste Punktzahl. Bei Gleichstand an der Spitze gibt es eine Zusatzrunde mit allen.</li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" data-close-modal="rulesModal">Verstanden</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

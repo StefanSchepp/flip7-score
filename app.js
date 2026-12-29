@@ -1,0 +1,1156 @@
+(() => {
+  'use strict';
+
+  const MAX_PLAYERS = 20;
+  const DEFAULT_TARGET_SCORE = 200;
+  const STORAGE_KEY = 'flip7_score_v1';
+
+  const state = loadState();
+  let activeTab = 'play'; // 'play' | 'history'
+  let editingPlayerId = null;
+  let editingCell = null; // { roundIndex, playerId }
+  let calcContext = null; // { mode: 'draft', playerId } | { mode: 'history', roundIndex, playerId }
+
+  const calcState = {
+    numbers: new Set(),
+    x2: false,
+    bonuses: new Set(),
+    flip7: false,
+  };
+
+  // DOM References
+  const dom = {
+    headerMeta: document.getElementById('headerMeta'),
+    statusBanner: document.getElementById('statusBanner'),
+    tabPlay: document.getElementById('tabPlay'),
+    tabHistory: document.getElementById('tabHistory'),
+    historyCountBadge: document.getElementById('historyCountBadge'),
+    panelPlay: document.getElementById('panelPlay'),
+    panelHistory: document.getElementById('panelHistory'),
+    addPlayerForm: document.getElementById('addPlayerForm'),
+    playerNameInput: document.getElementById('playerNameInput'),
+    addPlayerBtn: document.getElementById('addPlayerBtn'),
+    playerLimitInfo: document.getElementById('playerLimitInfo'),
+    listToolbar: document.getElementById('listToolbar'),
+    roundPill: document.getElementById('roundPill'),
+    enteredCountLabel: document.getElementById('enteredCountLabel'),
+    sortSeatBtn: document.getElementById('sortSeatBtn'),
+    sortRankBtn: document.getElementById('sortRankBtn'),
+    emptyState: document.getElementById('emptyState'),
+    playerList: document.getElementById('playerList'),
+    historyEmpty: document.getElementById('historyEmpty'),
+    historyCard: document.getElementById('historyCard'),
+    historyTable: document.getElementById('historyTable'),
+    undoLastRoundBtn: document.getElementById('undoLastRoundBtn'),
+    bottomBar: document.getElementById('bottomBar'),
+    bottomBarTitle: document.getElementById('bottomBarTitle'),
+    bottomBarSub: document.getElementById('bottomBarSub'),
+    finishRoundBtn: document.getElementById('finishRoundBtn'),
+    toast: document.getElementById('toast'),
+
+    // Modals
+    calcModal: document.getElementById('calcModal'),
+    calcModalSub: document.getElementById('calcModalSub'),
+    calcFormula: document.getElementById('calcFormula'),
+    calcResult: document.getElementById('calcResult'),
+    calcNumberCount: document.getElementById('calcNumberCount'),
+    calcNumberGrid: document.getElementById('calcNumberGrid'),
+    calcModGrid: document.getElementById('calcModGrid'),
+    calcBustBtn: document.getElementById('calcBustBtn'),
+    calcClearBtn: document.getElementById('calcClearBtn'),
+    calcApplyBtn: document.getElementById('calcApplyBtn'),
+
+    editCellModal: document.getElementById('editCellModal'),
+    editCellSub: document.getElementById('editCellSub'),
+    editCellForm: document.getElementById('editCellForm'),
+    editCellInput: document.getElementById('editCellInput'),
+    editCellCalcBtn: document.getElementById('editCellCalcBtn'),
+
+    editPlayerModal: document.getElementById('editPlayerModal'),
+    editPlayerForm: document.getElementById('editPlayerForm'),
+    editPlayerNameInput: document.getElementById('editPlayerNameInput'),
+    movePlayerUpBtn: document.getElementById('movePlayerUpBtn'),
+    movePlayerDownBtn: document.getElementById('movePlayerDownBtn'),
+    setDealerBtn: document.getElementById('setDealerBtn'),
+    deletePlayerBtn: document.getElementById('deletePlayerBtn'),
+
+    settingsModal: document.getElementById('settingsModal'),
+    targetScoreInput: document.getElementById('targetScoreInput'),
+    newGameKeepPlayersBtn: document.getElementById('newGameKeepPlayersBtn'),
+    resetAllBtn: document.getElementById('resetAllBtn'),
+
+    rulesModal: document.getElementById('rulesModal'),
+    openRulesBtn: document.getElementById('openRulesBtn'),
+    openSettingsBtn: document.getElementById('openSettingsBtn'),
+  };
+
+  let toastTimer = null;
+
+  // --- State Persistence ---
+
+  function defaultState() {
+    return {
+      players: [],
+      rounds: [],
+      draftScores: {},
+      dealerIndex: 0,
+      targetScore: DEFAULT_TARGET_SCORE,
+      sortBy: 'seat',
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.players) || !Array.isArray(parsed.rounds)) {
+        return defaultState();
+      }
+      const players = parsed.players
+        .slice(0, MAX_PLAYERS)
+        .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string');
+      const targetScore = Number.isInteger(parsed.targetScore) && parsed.targetScore >= 10
+        ? parsed.targetScore
+        : DEFAULT_TARGET_SCORE;
+      const dealerIndex = players.length > 0
+        ? Math.max(0, Math.min(Number(parsed.dealerIndex) || 0, players.length - 1))
+        : 0;
+      return {
+        players,
+        rounds: parsed.rounds.filter((r) => r && r.scores && typeof r.scores === 'object'),
+        draftScores: parsed.draftScores && typeof parsed.draftScores === 'object' ? parsed.draftScores : {},
+        dealerIndex,
+        targetScore,
+        sortBy: parsed.sortBy === 'rank' ? 'rank' : 'seat',
+      };
+    } catch {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage errors (e.g. private mode quota)
+    }
+  }
+
+  // --- Helpers ---
+
+  function createId() {
+    return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function sanitizeScoreString(raw) {
+    const digits = String(raw || '').replace(/[^0-9]/g, '');
+    if (digits === '') return '';
+    const num = Math.min(9999, parseInt(digits, 10));
+    return String(num);
+  }
+
+  function getPlayerTotal(playerId) {
+    let sum = 0;
+    for (const round of state.rounds) {
+      const val = round.scores[playerId];
+      if (typeof val === 'number' && !Number.isNaN(val)) {
+        sum += val;
+      }
+    }
+    return sum;
+  }
+
+  function getPlayerTotalsMap() {
+    const map = new Map();
+    for (const p of state.players) {
+      map.set(p.id, getPlayerTotal(p.id));
+    }
+    return map;
+  }
+
+  function getRanksMap(totalsMap) {
+    const sorted = [...state.players].sort((a, b) => totalsMap.get(b.id) - totalsMap.get(a.id));
+    const ranks = new Map();
+    let prevScore = null;
+    let currentRank = 0;
+    sorted.forEach((p, idx) => {
+      const score = totalsMap.get(p.id);
+      if (score !== prevScore) {
+        currentRank = idx + 1;
+        prevScore = score;
+      }
+      ranks.set(p.id, currentRank);
+    });
+    return ranks;
+  }
+
+  function getGameOutcome(totalsMap) {
+    if (state.players.length === 0 || state.rounds.length === 0) return null;
+    let maxScore = -1;
+    for (const p of state.players) {
+      const total = totalsMap.get(p.id);
+      if (total > maxScore) maxScore = total;
+    }
+    if (maxScore < state.targetScore) return null;
+    const leaders = state.players.filter((p) => totalsMap.get(p.id) === maxScore);
+    return {
+      isTie: leaders.length > 1,
+      leaders,
+      maxScore,
+    };
+  }
+
+  function hasUnsavedDrafts() {
+    return state.players.some((p) => {
+      const v = state.draftScores[p.id];
+      return v !== undefined && v !== '';
+    });
+  }
+
+  function showToast(message) {
+    dom.toast.textContent = message;
+    dom.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      dom.toast.classList.remove('show');
+    }, 2400);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // --- Modals ---
+
+  function openModal(modalEl) {
+    modalEl.classList.add('open');
+    modalEl.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal(modalEl) {
+    modalEl.classList.remove('open');
+    modalEl.setAttribute('aria-hidden', 'true');
+    const anyOpen = document.querySelector('.modal-backdrop.open');
+    if (!anyOpen) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  // --- Card Calculator Logic ---
+
+  function initCalculatorGrid() {
+    dom.calcNumberGrid.innerHTML = '';
+    for (let n = 0; n <= 12; n++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'card-chip num';
+      btn.dataset.num = String(n);
+      btn.textContent = String(n);
+      dom.calcNumberGrid.appendChild(btn);
+    }
+  }
+
+  function resetCalcState() {
+    calcState.numbers.clear();
+    calcState.x2 = false;
+    calcState.bonuses.clear();
+    calcState.flip7 = false;
+  }
+
+  function computeCalcScore() {
+    let numberSum = 0;
+    for (const n of calcState.numbers) numberSum += n;
+    const doubledSum = calcState.x2 ? numberSum * 2 : numberSum;
+    let bonusSum = 0;
+    for (const b of calcState.bonuses) bonusSum += b;
+    const flip7Bonus = calcState.flip7 ? 15 : 0;
+    const total = doubledSum + bonusSum + flip7Bonus;
+
+    const parts = [];
+    if (calcState.numbers.size > 0) {
+      if (calcState.x2) {
+        parts.push(`(${numberSum} × 2)`);
+      } else {
+        parts.push(`${numberSum}`);
+      }
+    } else if (calcState.x2) {
+      parts.push('(0 × 2)');
+    }
+    if (bonusSum > 0) parts.push(`+${bonusSum}`);
+    if (flip7Bonus > 0) parts.push('+15 (Flip 7)');
+
+    const formula = parts.length > 0
+      ? `${parts.join(' ')} = ${total}`
+      : 'Karten antippen zum Berechnen';
+
+    return { total, formula };
+  }
+
+  function renderCalculator() {
+    dom.calcNumberCount.textContent = `${calcState.numbers.size} / 7`;
+    dom.calcNumberGrid.querySelectorAll('.card-chip').forEach((btn) => {
+      const num = Number(btn.dataset.num);
+      const selected = calcState.numbers.has(num);
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    });
+
+    dom.calcModGrid.querySelectorAll('.mod-chip').forEach((btn) => {
+      const mod = btn.dataset.mod;
+      let selected = false;
+      if (mod === 'x2') {
+        selected = calcState.x2;
+      } else if (mod === 'flip7') {
+        selected = calcState.flip7;
+      } else {
+        selected = calcState.bonuses.has(Number(mod));
+      }
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    });
+
+    const { total, formula } = computeCalcScore();
+    dom.calcFormula.textContent = formula;
+    dom.calcResult.textContent = String(total);
+  }
+
+  function openCalculator(context) {
+    calcContext = context;
+    const player = state.players.find((p) => p.id === context.playerId);
+    if (!player) return;
+
+    resetCalcState();
+    const roundLabel = context.mode === 'history'
+      ? `Runde ${context.roundIndex + 1} korrigieren`
+      : `Runde ${state.rounds.length + 1}`;
+    dom.calcModalSub.textContent = `${player.name} · ${roundLabel}`;
+    renderCalculator();
+    openModal(dom.calcModal);
+  }
+
+  function applyCalculatorValue(value) {
+    if (!calcContext) return;
+    const scoreStr = String(value);
+
+    if (calcContext.mode === 'draft') {
+      state.draftScores[calcContext.playerId] = scoreStr;
+      saveState();
+      render();
+    } else if (calcContext.mode === 'history') {
+      const round = state.rounds[calcContext.roundIndex];
+      if (round) {
+        round.scores[calcContext.playerId] = value;
+        saveState();
+        render();
+        showToast('Rundenpunkte aktualisiert');
+      }
+    }
+    closeModal(dom.calcModal);
+    closeModal(dom.editCellModal);
+    calcContext = null;
+  }
+
+  // --- Rendering ---
+
+  function render() {
+    const totalsMap = getPlayerTotalsMap();
+    const ranksMap = getRanksMap(totalsMap);
+    const outcome = getGameOutcome(totalsMap);
+    const playerCount = state.players.length;
+    const roundNumber = state.rounds.length + 1;
+
+    // Header meta
+    dom.headerMeta.textContent = `${playerCount} / ${MAX_PLAYERS} Spieler · Ziel: ${state.targetScore}`;
+    dom.historyCountBadge.textContent = String(state.rounds.length);
+
+    // Add player input state
+    const atLimit = playerCount >= MAX_PLAYERS;
+    dom.playerNameInput.disabled = atLimit;
+    dom.addPlayerBtn.disabled = atLimit;
+    dom.playerLimitInfo.textContent = atLimit
+      ? `Maximum erreicht (${MAX_PLAYERS} / ${MAX_PLAYERS})`
+      : `${playerCount} von ${MAX_PLAYERS} Spielern`;
+
+    // Status Banner (Winner / Tie)
+    if (outcome) {
+      dom.statusBanner.classList.remove('hidden');
+      dom.statusBanner.classList.toggle('tie-banner', outcome.isTie);
+      if (outcome.isTie) {
+        const names = outcome.leaders.map((p) => escapeHtml(p.name)).join(' & ');
+        dom.statusBanner.innerHTML = `
+          <div class="status-banner-head">
+            <div class="status-banner-icon" aria-hidden="true">⚖️</div>
+            <div>
+              <h2>Gleichstand bei ${outcome.maxScore} Punkten!</h2>
+              <p><strong>${names}</strong> liegen gemeinsam vorn. Spielt eine weitere Runde mit allen bis zur Entscheidung.</p>
+            </div>
+          </div>
+        `;
+      } else {
+        const winner = outcome.leaders[0];
+        dom.statusBanner.innerHTML = `
+          <div class="status-banner-head">
+            <div class="status-banner-icon" aria-hidden="true">🏆</div>
+            <div>
+              <h2>${escapeHtml(winner.name)} gewinnt mit ${outcome.maxScore} Punkten!</h2>
+              <p>Ziel von ${state.targetScore} Punkten erreicht. Du kannst direkt eine neue Partie starten oder Werte korrigieren.</p>
+            </div>
+          </div>
+          <div class="status-banner-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="bannerNewGameBtn">Neue Partie (gleiche Spieler)</button>
+          </div>
+        `;
+        const btn = document.getElementById('bannerNewGameBtn');
+        if (btn) btn.addEventListener('click', startNewGameKeepPlayers);
+      }
+    } else {
+      dom.statusBanner.classList.add('hidden');
+      dom.statusBanner.innerHTML = '';
+    }
+
+    // Tabs visibility
+    dom.tabPlay.setAttribute('aria-selected', String(activeTab === 'play'));
+    dom.tabHistory.setAttribute('aria-selected', String(activeTab === 'history'));
+    dom.panelPlay.classList.toggle('hidden', activeTab !== 'play');
+    dom.panelHistory.classList.toggle('hidden', activeTab !== 'history');
+
+    // Sort buttons
+    dom.sortSeatBtn.classList.toggle('active', state.sortBy === 'seat');
+    dom.sortRankBtn.classList.toggle('active', state.sortBy === 'rank');
+
+    // Play Panel
+    const hasPlayers = playerCount > 0;
+    dom.emptyState.classList.toggle('hidden', hasPlayers);
+    dom.listToolbar.classList.toggle('hidden', !hasPlayers);
+    dom.bottomBar.classList.toggle('hidden', !hasPlayers || activeTab !== 'play');
+
+    if (hasPlayers) {
+      dom.roundPill.textContent = `Runde ${roundNumber}`;
+      const enteredCount = state.players.filter((p) => {
+        const v = state.draftScores[p.id];
+        return v !== undefined && v !== '';
+      }).length;
+      dom.enteredCountLabel.textContent = `${enteredCount} / ${playerCount} eingetragen`;
+      dom.bottomBarTitle.textContent = `Runde ${roundNumber} abschließen`;
+      const missingCount = playerCount - enteredCount;
+      dom.bottomBarSub.textContent = missingCount === 0
+        ? 'Alle Spieler eingetragen'
+        : `${missingCount} offen (zählen als 0)`;
+
+      renderPlayerList(totalsMap, ranksMap);
+    } else {
+      dom.playerList.innerHTML = '';
+    }
+
+    // History Panel
+    renderHistory(totalsMap);
+  }
+
+  function renderPlayerList(totalsMap, ranksMap) {
+    const orderedPlayers = state.sortBy === 'rank'
+      ? [...state.players].sort((a, b) => {
+          const diff = totalsMap.get(b.id) - totalsMap.get(a.id);
+          if (diff !== 0) return diff;
+          return state.players.indexOf(a) - state.players.indexOf(b);
+        })
+      : [...state.players];
+
+    const dealerPlayerId = state.players[state.dealerIndex]?.id;
+    const maxScore = Math.max(0, ...totalsMap.values());
+
+    dom.playerList.innerHTML = orderedPlayers.map((player) => {
+      const total = totalsMap.get(player.id) || 0;
+      const rank = ranksMap.get(player.id) || 1;
+      const draftRaw = state.draftScores[player.id] ?? '';
+      const hasDraft = draftRaw !== '';
+      const draftNum = hasDraft ? Number(draftRaw) : 0;
+      const isBusted = hasDraft && draftNum === 0;
+      const isLeader = maxScore > 0 && total === maxScore;
+      const isDealer = player.id === dealerPlayerId;
+      const pct = Math.min(100, Math.round((total / state.targetScore) * 100));
+
+      const cardClasses = [
+        'player-card',
+        isLeader ? 'is-leader' : '',
+        hasDraft && !isBusted ? 'is-entered' : '',
+        isBusted ? 'is-busted' : '',
+      ].filter(Boolean).join(' ');
+
+      const inputClasses = [
+        'score-input',
+        hasDraft && !isBusted ? 'has-value' : '',
+        isBusted ? 'is-bust-val' : '',
+      ].filter(Boolean).join(' ');
+
+      const deltaHtml = hasDraft
+        ? `<span class="player-preview-delta num ${isBusted ? 'is-zero' : ''}">+${draftNum}</span>`
+        : '';
+
+      const dealerHtml = isDealer
+        ? `<span class="dealer-badge" title="Aktueller Kartengeber">🃏 Geber</span>`
+        : '';
+
+      return `
+        <article class="${cardClasses}" data-player-id="${player.id}">
+          <div class="player-top">
+            <div class="player-identity">
+              <span class="rank-chip num" title="Platz ${rank}">#${rank}</span>
+              <button type="button" class="player-name-btn" data-action="edit-player" data-player-id="${player.id}" title="Spieler bearbeiten">
+                ${escapeHtml(player.name)}
+              </button>
+              ${dealerHtml}
+            </div>
+            <div class="player-total-wrap">
+              ${deltaHtml}
+              <span class="player-total num">${total}</span>
+            </div>
+          </div>
+
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill ${total >= state.targetScore ? 'reached' : ''}" style="width: ${pct}%"></div>
+          </div>
+
+          <div class="score-controls">
+            <div class="score-input-wrap">
+              <label for="score_${player.id}" class="sr-only">Punkte für ${escapeHtml(player.name)}</label>
+              <input
+                id="score_${player.id}"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                enterkeyhint="next"
+                class="${inputClasses}"
+                placeholder="Punkte…"
+                value="${escapeHtml(draftRaw)}"
+                data-player-id="${player.id}"
+              >
+            </div>
+            <button
+              type="button"
+              class="bust-btn ${isBusted ? 'active' : ''}"
+              data-action="bust"
+              data-player-id="${player.id}"
+              aria-pressed="${isBusted}"
+              title="Verzockt (0 Punkte)"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              class="calc-btn"
+              data-action="calc"
+              data-player-id="${player.id}"
+              aria-label="Karten-Rechner für ${escapeHtml(player.name)}"
+              title="Karten-Rechner"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="2" width="16" height="20" rx="2"/>
+                <line x1="8" y1="6" x2="16" y2="6"/>
+                <line x1="8" y1="11" x2="8.01" y2="11"/>
+                <line x1="12" y1="11" x2="12.01" y2="11"/>
+                <line x1="16" y1="11" x2="16.01" y2="11"/>
+                <line x1="8" y1="15" x2="8.01" y2="15"/>
+                <line x1="12" y1="15" x2="12.01" y2="15"/>
+                <line x1="16" y1="15" x2="16.01" y2="15"/>
+                <line x1="8" y1="19" x2="12" y2="19"/>
+                <line x1="16" y1="19" x2="16.01" y2="19"/>
+              </svg>
+              <span class="calc-btn-text">Karten</span>
+            </button>
+            <button
+              type="button"
+              class="player-menu-btn"
+              data-action="edit-player"
+              data-player-id="${player.id}"
+              aria-label="${escapeHtml(player.name)} bearbeiten"
+              title="Spieler bearbeiten"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5" r="2"/>
+                <circle cx="12" cy="12" r="2"/>
+                <circle cx="12" cy="19" r="2"/>
+              </svg>
+            </button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  function renderHistory(totalsMap) {
+    const hasRounds = state.rounds.length > 0 && state.players.length > 0;
+    dom.historyEmpty.classList.toggle('hidden', hasRounds);
+    dom.historyCard.classList.toggle('hidden', !hasRounds);
+
+    if (!hasRounds) {
+      dom.historyTable.innerHTML = '';
+      return;
+    }
+
+    const roundHeaders = state.rounds
+      .map((_, i) => `<th class="num">R${i + 1}</th>`)
+      .join('');
+
+    const rows = state.players.map((player) => {
+      const cells = state.rounds.map((round, roundIndex) => {
+        const val = round.scores[player.id];
+        const hasVal = typeof val === 'number' && !Number.isNaN(val);
+        const display = hasVal ? String(val) : '0';
+        const isZero = !hasVal || val === 0;
+        return `
+          <td>
+            <button
+              type="button"
+              class="history-cell-btn num ${isZero ? 'is-zero' : ''}"
+              data-action="edit-cell"
+              data-round-index="${roundIndex}"
+              data-player-id="${player.id}"
+              aria-label="${escapeHtml(player.name)} Runde ${roundIndex + 1}: ${display} Punkte bearbeiten"
+            >
+              ${display}
+            </button>
+          </td>
+        `;
+      }).join('');
+
+      return `
+        <tr>
+          <td title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</td>
+          ${cells}
+          <td class="total-col num">${totalsMap.get(player.id) || 0}</td>
+        </tr>
+      `;
+    }).join('');
+
+    dom.historyTable.innerHTML = `
+      <thead>
+        <tr>
+          <th>Spieler</th>
+          ${roundHeaders}
+          <th class="total-col">Gesamt</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    `;
+  }
+
+  // --- Actions ---
+
+  function addPlayer(name) {
+    if (state.players.length >= MAX_PLAYERS) {
+      showToast(`Maximal ${MAX_PLAYERS} Spieler möglich`);
+      return false;
+    }
+    const trimmed = name.trim();
+    if (!trimmed) return false;
+
+    const player = { id: createId(), name: trimmed };
+    state.players.push(player);
+    // For past rounds, initialize new player to 0
+    for (const round of state.rounds) {
+      round.scores[player.id] = 0;
+    }
+    saveState();
+    render();
+    return true;
+  }
+
+  function finishRound() {
+    if (state.players.length === 0) return;
+
+    const scores = {};
+    for (const p of state.players) {
+      const raw = sanitizeScoreString(state.draftScores[p.id]);
+      scores[p.id] = raw === '' ? 0 : parseInt(raw, 10);
+    }
+
+    state.rounds.push({
+      id: createId(),
+      scores,
+    });
+    state.draftScores = {};
+
+    if (state.players.length > 0) {
+      state.dealerIndex = (state.dealerIndex + 1) % state.players.length;
+    }
+
+    saveState();
+    render();
+
+    const totalsMap = getPlayerTotalsMap();
+    const outcome = getGameOutcome(totalsMap);
+    if (outcome) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(outcome.isTie ? 'Gleichstand! Zusatzrunde spielen' : `${outcome.leaders[0].name} gewinnt!`);
+    } else {
+      showToast(`Runde ${state.rounds.length} gespeichert`);
+    }
+  }
+
+  function undoLastRound() {
+    if (state.rounds.length === 0) return;
+    const lastRound = state.rounds.pop();
+    const restoredDrafts = {};
+    for (const p of state.players) {
+      const val = lastRound.scores[p.id];
+      restoredDrafts[p.id] = typeof val === 'number' ? String(val) : '';
+    }
+    state.draftScores = restoredDrafts;
+    if (state.players.length > 0) {
+      state.dealerIndex = (state.dealerIndex - 1 + state.players.length) % state.players.length;
+    }
+    activeTab = 'play';
+    saveState();
+    render();
+    showToast('Letzte Runde zurückgeholt');
+  }
+
+  function startNewGameKeepPlayers() {
+    if (state.rounds.length > 0 || hasUnsavedDrafts()) {
+      if (!confirm('Neue Partie mit den gleichen Spielern starten? Alle bisherigen Runden werden zurückgesetzt.')) {
+        return;
+      }
+    }
+    state.rounds = [];
+    state.draftScores = {};
+    state.dealerIndex = 0;
+    activeTab = 'play';
+    saveState();
+    closeModal(dom.settingsModal);
+    render();
+    showToast('Neue Partie gestartet');
+  }
+
+  function resetAll() {
+    if (!confirm('Wirklich alles löschen (Spieler, Runden und Einstellungen)?')) {
+      return;
+    }
+    const fresh = defaultState();
+    state.players = fresh.players;
+    state.rounds = fresh.rounds;
+    state.draftScores = fresh.draftScores;
+    state.dealerIndex = fresh.dealerIndex;
+    state.targetScore = fresh.targetScore;
+    state.sortBy = fresh.sortBy;
+    activeTab = 'play';
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    closeModal(dom.settingsModal);
+    render();
+    showToast('Alles zurückgesetzt');
+  }
+
+  function openEditPlayer(playerId) {
+    const player = state.players.find((p) => p.id === playerId);
+    if (!player) return;
+    editingPlayerId = playerId;
+    const idx = state.players.indexOf(player);
+    dom.editPlayerNameInput.value = player.name;
+    dom.movePlayerUpBtn.disabled = idx === 0;
+    dom.movePlayerDownBtn.disabled = idx === state.players.length - 1;
+    dom.setDealerBtn.disabled = idx === state.dealerIndex;
+    dom.setDealerBtn.textContent = idx === state.dealerIndex ? 'Aktueller Geber ✓' : 'Als Geber setzen';
+    openModal(dom.editPlayerModal);
+    setTimeout(() => dom.editPlayerNameInput.focus(), 60);
+  }
+
+  function openEditCell(roundIndex, playerId) {
+    const round = state.rounds[roundIndex];
+    const player = state.players.find((p) => p.id === playerId);
+    if (!round || !player) return;
+
+    editingCell = { roundIndex, playerId };
+    dom.editCellSub.textContent = `${player.name} · Runde ${roundIndex + 1}`;
+    const current = round.scores[playerId];
+    dom.editCellInput.value = typeof current === 'number' ? String(current) : '0';
+    openModal(dom.editCellModal);
+    setTimeout(() => {
+      dom.editCellInput.focus();
+      dom.editCellInput.select();
+    }, 60);
+  }
+
+  // --- Event Listeners ---
+
+  function bindEvents() {
+    // Tabs
+    dom.tabPlay.addEventListener('click', () => {
+      activeTab = 'play';
+      render();
+    });
+    dom.tabHistory.addEventListener('click', () => {
+      activeTab = 'history';
+      render();
+    });
+
+    // Add player form
+    dom.addPlayerForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (addPlayer(dom.playerNameInput.value)) {
+        dom.playerNameInput.value = '';
+        dom.playerNameInput.focus();
+      }
+    });
+
+    // Quick add buttons
+    document.querySelectorAll('.quick-add-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const count = Number(btn.dataset.count) || 4;
+        for (let i = 1; i <= count; i++) {
+          if (state.players.length >= MAX_PLAYERS) break;
+          state.players.push({ id: createId(), name: `Spieler ${state.players.length + 1}` });
+        }
+        saveState();
+        render();
+        showToast(`${count} Spieler angelegt — tippe auf Namen zum Umbenennen`);
+      });
+    });
+
+    // Sort toggle
+    dom.sortSeatBtn.addEventListener('click', () => {
+      state.sortBy = 'seat';
+      saveState();
+      render();
+    });
+    dom.sortRankBtn.addEventListener('click', () => {
+      state.sortBy = 'rank';
+      saveState();
+      render();
+    });
+
+    // Player list delegation: input changes
+    dom.playerList.addEventListener('input', (e) => {
+      const input = e.target.closest('.score-input');
+      if (!input) return;
+      const playerId = input.dataset.playerId;
+      const cleaned = sanitizeScoreString(input.value);
+      if (input.value !== cleaned) {
+        input.value = cleaned;
+      }
+      state.draftScores[playerId] = cleaned;
+      saveState();
+
+      // Update card visuals in-place without losing input focus
+      const card = input.closest('.player-card');
+      const hasVal = cleaned !== '';
+      const valNum = hasVal ? Number(cleaned) : 0;
+      const isBust = hasVal && valNum === 0;
+
+      input.classList.toggle('has-value', hasVal && !isBust);
+      input.classList.toggle('is-bust-val', isBust);
+      card.classList.toggle('is-entered', hasVal && !isBust);
+      card.classList.toggle('is-busted', isBust);
+
+      const bustBtn = card.querySelector('.bust-btn');
+      if (bustBtn) {
+        bustBtn.classList.toggle('active', isBust);
+        bustBtn.setAttribute('aria-pressed', String(isBust));
+      }
+
+      const totalWrap = card.querySelector('.player-total-wrap');
+      const existingDelta = totalWrap.querySelector('.player-preview-delta');
+      if (hasVal) {
+        if (existingDelta) {
+          existingDelta.textContent = `+${valNum}`;
+          existingDelta.classList.toggle('is-zero', isBust);
+        } else {
+          const span = document.createElement('span');
+          span.className = `player-preview-delta num ${isBust ? 'is-zero' : ''}`;
+          span.textContent = `+${valNum}`;
+          totalWrap.prepend(span);
+        }
+      } else if (existingDelta) {
+        existingDelta.remove();
+      }
+
+      const enteredCount = state.players.filter((p) => {
+        const v = state.draftScores[p.id];
+        return v !== undefined && v !== '';
+      }).length;
+      dom.enteredCountLabel.textContent = `${enteredCount} / ${state.players.length} eingetragen`;
+      const missingCount = state.players.length - enteredCount;
+      dom.bottomBarSub.textContent = missingCount === 0
+        ? 'Alle Spieler eingetragen'
+        : `${missingCount} offen (zählen als 0)`;
+    });
+
+    // Enter key jumps to next score input
+    dom.playerList.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const input = e.target.closest('.score-input');
+      if (!input) return;
+      e.preventDefault();
+      const allInputs = Array.from(dom.playerList.querySelectorAll('.score-input'));
+      const idx = allInputs.indexOf(input);
+      if (idx >= 0 && idx < allInputs.length - 1) {
+        allInputs[idx + 1].focus();
+        allInputs[idx + 1].select();
+      } else {
+        input.blur();
+        dom.finishRoundBtn.focus();
+      }
+    });
+
+    // Player list delegation: button clicks
+    dom.playerList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const playerId = btn.dataset.playerId;
+
+      if (action === 'bust') {
+        const current = state.draftScores[playerId];
+        state.draftScores[playerId] = current === '0' ? '' : '0';
+        saveState();
+        render();
+      } else if (action === 'calc') {
+        openCalculator({ mode: 'draft', playerId });
+      } else if (action === 'edit-player') {
+        openEditPlayer(playerId);
+      }
+    });
+
+    // Finish round
+    dom.finishRoundBtn.addEventListener('click', finishRound);
+
+    // History table delegation
+    dom.historyTable.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action="edit-cell"]');
+      if (!btn) return;
+      openEditCell(Number(btn.dataset.roundIndex), btn.dataset.playerId);
+    });
+
+    dom.undoLastRoundBtn.addEventListener('click', undoLastRound);
+
+    // Calculator events
+    dom.calcNumberGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.card-chip');
+      if (!btn) return;
+      const num = Number(btn.dataset.num);
+      if (calcState.numbers.has(num)) {
+        calcState.numbers.delete(num);
+        if (calcState.numbers.size < 7) {
+          calcState.flip7 = false;
+        }
+      } else {
+        if (calcState.numbers.size >= 7) {
+          showToast('Maximal 7 verschiedene Zahlenkarten (Flip 7)');
+          return;
+        }
+        calcState.numbers.add(num);
+        if (calcState.numbers.size === 7) {
+          calcState.flip7 = true;
+        }
+      }
+      renderCalculator();
+    });
+
+    dom.calcModGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.mod-chip');
+      if (!btn) return;
+      const mod = btn.dataset.mod;
+      if (mod === 'x2') {
+        calcState.x2 = !calcState.x2;
+      } else if (mod === 'flip7') {
+        calcState.flip7 = !calcState.flip7;
+      } else {
+        const val = Number(mod);
+        if (calcState.bonuses.has(val)) {
+          calcState.bonuses.delete(val);
+        } else {
+          calcState.bonuses.add(val);
+        }
+      }
+      renderCalculator();
+    });
+
+    dom.calcBustBtn.addEventListener('click', () => applyCalculatorValue(0));
+    dom.calcClearBtn.addEventListener('click', () => {
+      resetCalcState();
+      renderCalculator();
+    });
+    dom.calcApplyBtn.addEventListener('click', () => {
+      const { total } = computeCalcScore();
+      applyCalculatorValue(total);
+    });
+
+    // Edit Cell modal
+    dom.editCellInput.addEventListener('input', () => {
+      dom.editCellInput.value = sanitizeScoreString(dom.editCellInput.value);
+    });
+
+    dom.editCellForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!editingCell) return;
+      const round = state.rounds[editingCell.roundIndex];
+      if (!round) return;
+      const cleaned = sanitizeScoreString(dom.editCellInput.value);
+      round.scores[editingCell.playerId] = cleaned === '' ? 0 : parseInt(cleaned, 10);
+      saveState();
+      closeModal(dom.editCellModal);
+      editingCell = null;
+      render();
+      showToast('Rundenpunkte aktualisiert');
+    });
+
+    dom.editCellCalcBtn.addEventListener('click', () => {
+      if (!editingCell) return;
+      openCalculator({
+        mode: 'history',
+        roundIndex: editingCell.roundIndex,
+        playerId: editingCell.playerId,
+      });
+    });
+
+    // Edit Player modal
+    dom.editPlayerForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const player = state.players.find((p) => p.id === editingPlayerId);
+      if (!player) return;
+      const trimmed = dom.editPlayerNameInput.value.trim();
+      if (!trimmed) return;
+      player.name = trimmed;
+      saveState();
+      closeModal(dom.editPlayerModal);
+      render();
+      showToast('Spielername aktualisiert');
+    });
+
+    dom.movePlayerUpBtn.addEventListener('click', () => {
+      const idx = state.players.findIndex((p) => p.id === editingPlayerId);
+      if (idx <= 0) return;
+      const dealerId = state.players[state.dealerIndex]?.id;
+      [state.players[idx - 1], state.players[idx]] = [state.players[idx], state.players[idx - 1]];
+      state.dealerIndex = Math.max(0, state.players.findIndex((p) => p.id === dealerId));
+      saveState();
+      render();
+      openEditPlayer(editingPlayerId);
+    });
+
+    dom.movePlayerDownBtn.addEventListener('click', () => {
+      const idx = state.players.findIndex((p) => p.id === editingPlayerId);
+      if (idx < 0 || idx >= state.players.length - 1) return;
+      const dealerId = state.players[state.dealerIndex]?.id;
+      [state.players[idx], state.players[idx + 1]] = [state.players[idx + 1], state.players[idx]];
+      state.dealerIndex = Math.max(0, state.players.findIndex((p) => p.id === dealerId));
+      saveState();
+      render();
+      openEditPlayer(editingPlayerId);
+    });
+
+    dom.setDealerBtn.addEventListener('click', () => {
+      const idx = state.players.findIndex((p) => p.id === editingPlayerId);
+      if (idx < 0) return;
+      state.dealerIndex = idx;
+      saveState();
+      closeModal(dom.editPlayerModal);
+      render();
+      showToast(`${state.players[idx].name} ist jetzt Geber`);
+    });
+
+    dom.deletePlayerBtn.addEventListener('click', () => {
+      const idx = state.players.findIndex((p) => p.id === editingPlayerId);
+      if (idx < 0) return;
+      const player = state.players[idx];
+      if (!confirm(`Spieler „${player.name}“ wirklich entfernen?`)) return;
+
+      const dealerId = state.players[state.dealerIndex]?.id;
+      state.players.splice(idx, 1);
+      delete state.draftScores[player.id];
+      for (const round of state.rounds) {
+        delete round.scores[player.id];
+      }
+      if (state.players.length === 0) {
+        state.dealerIndex = 0;
+        state.rounds = [];
+      } else if (dealerId === player.id) {
+        state.dealerIndex = idx % state.players.length;
+      } else {
+        state.dealerIndex = Math.max(0, state.players.findIndex((p) => p.id === dealerId));
+      }
+      saveState();
+      closeModal(dom.editPlayerModal);
+      render();
+      showToast(`${player.name} entfernt`);
+    });
+
+    // Settings & Rules modals
+    dom.openRulesBtn.addEventListener('click', () => openModal(dom.rulesModal));
+    dom.openSettingsBtn.addEventListener('click', () => {
+      dom.targetScoreInput.value = String(state.targetScore);
+      openModal(dom.settingsModal);
+    });
+
+    dom.targetScoreInput.addEventListener('input', () => {
+      const cleaned = sanitizeScoreString(dom.targetScoreInput.value);
+      dom.targetScoreInput.value = cleaned;
+      const val = parseInt(cleaned, 10);
+      if (!Number.isNaN(val) && val >= 10) {
+        state.targetScore = val;
+        saveState();
+        render();
+      }
+    });
+
+    document.querySelectorAll('.target-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.target);
+        if (val >= 10) {
+          state.targetScore = val;
+          dom.targetScoreInput.value = String(val);
+          saveState();
+          render();
+          showToast(`Zielpunktzahl: ${val}`);
+        }
+      });
+    });
+
+    dom.newGameKeepPlayersBtn.addEventListener('click', startNewGameKeepPlayers);
+    dom.resetAllBtn.addEventListener('click', resetAll);
+
+    // Close modal buttons & backdrop clicks
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const modal = document.getElementById(btn.dataset.closeModal);
+        if (modal) closeModal(modal);
+      });
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeModal(backdrop);
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-backdrop.open').forEach(closeModal);
+      }
+    });
+
+    // Warn on accidental reload/close while mid-round inputs are unsaved
+    window.addEventListener('beforeunload', (e) => {
+      if (hasUnsavedDrafts()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+  }
+
+  // --- Init ---
+  initCalculatorGrid();
+  bindEvents();
+  render();
+})();
