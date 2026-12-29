@@ -1,6 +1,6 @@
 /* Flip 7 Score — Service Worker for offline caching & PWA installability */
 
-const CACHE_NAME = 'flip7-score-v1';
+const CACHE_NAME = 'flip7-score-v2';
 const FONT_CACHE_NAME = 'flip7-fonts-v1';
 
 const APP_SHELL = [

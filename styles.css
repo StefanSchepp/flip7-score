@@ -365,21 +365,35 @@ select {
   gap: 12px;
 }
 
-.status-banner-head > div {
+.status-banner-head > :not(.status-banner-icon) {
   min-width: 0;
   flex: 1;
 }
 
 .status-banner-icon {
-  font-size: 1.6rem;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-border);
+  font-size: 1.45rem;
   line-height: 1;
-  flex-shrink: 0;
+}
+
+.status-banner.tie-banner .status-banner-icon {
+  background: var(--danger-soft);
+  border-color: var(--tie-border);
 }
 
 .status-banner h2 {
   margin: 0 0 4px;
   font-size: 1.05rem;
   font-weight: 800;
+  line-height: 1.3;
   color: var(--banner-title);
   overflow-wrap: anywhere;
 }
@@ -387,6 +401,7 @@ select {
 .status-banner p {
   margin: 0;
   font-size: 0.88rem;
+  line-height: 1.45;
   color: var(--banner-text);
   overflow-wrap: anywhere;
 }

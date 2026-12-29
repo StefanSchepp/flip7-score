@@ -100,6 +100,8 @@
 
   const darkModeMedia = window.matchMedia('(prefers-color-scheme: dark)');
   const openModalStack = [];
+  let modalHistoryDepth = 0;
+  let historySyncScheduled = false;
   let toastTimer = null;
   let deferredInstallPrompt = null;
 
@@ -325,6 +327,29 @@
 
   // --- Modals ---
 
+  function syncModalHistory() {
+    historySyncScheduled = false;
+    if (!window.history || typeof window.history.pushState !== 'function') return;
+
+    const desired = openModalStack.length;
+    if (desired > modalHistoryDepth) {
+      for (let d = modalHistoryDepth + 1; d <= desired; d += 1) {
+        window.history.pushState({ flip7ModalDepth: d }, '');
+      }
+      modalHistoryDepth = desired;
+    } else if (desired < modalHistoryDepth) {
+      const delta = desired - modalHistoryDepth;
+      modalHistoryDepth = desired;
+      window.history.go(delta);
+    }
+  }
+
+  function scheduleModalHistorySync() {
+    if (historySyncScheduled) return;
+    historySyncScheduled = true;
+    queueMicrotask(syncModalHistory);
+  }
+
   function openModal(modalEl) {
     const existingIdx = openModalStack.indexOf(modalEl);
     if (existingIdx !== -1) {
@@ -334,9 +359,11 @@
     modalEl.classList.add('open');
     modalEl.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
+    scheduleModalHistorySync();
   }
 
-  function closeModal(modalEl) {
+  function closeModal(modalEl, options) {
+    const fromPopstate = Boolean(options && options.fromPopstate);
     const idx = openModalStack.indexOf(modalEl);
     if (idx !== -1) {
       openModalStack.splice(idx, 1);
@@ -352,6 +379,9 @@
     const anyOpen = document.querySelector('.modal-backdrop.open');
     if (!anyOpen) {
       document.body.style.overflow = '';
+    }
+    if (!fromPopstate) {
+      scheduleModalHistorySync();
     }
   }
 
@@ -518,7 +548,7 @@
             <div class="status-banner-icon" aria-hidden="true">🏆</div>
             <div>
               <h2>${escapeHtml(winner.name)} gewinnt mit ${outcome.maxScore} Punkten!</h2>
-              <p>Ziel von ${state.targetScore} Punkten erreicht. Du kannst direkt eine neue Partie starten oder Werte korrigieren.</p>
+              <p>Ziel von ${state.targetScore} Punkten erreicht. Du kannst direkt eine neue Partie starten.</p>
             </div>
           </div>
           <div class="status-banner-actions">
@@ -1454,6 +1484,28 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && openModalStack.length > 0) {
         closeModal(openModalStack[openModalStack.length - 1]);
+      }
+    });
+
+    // Clean up stale modal history state after reload
+    if (
+      window.history &&
+      window.history.state &&
+      typeof window.history.state.flip7ModalDepth === 'number' &&
+      window.history.state.flip7ModalDepth > 0
+    ) {
+      window.history.replaceState(null, '');
+    }
+
+    // Mobile back gesture / browser back button closes the topmost open modal
+    window.addEventListener('popstate', (e) => {
+      const stateDepth =
+        e.state && typeof e.state.flip7ModalDepth === 'number'
+          ? e.state.flip7ModalDepth
+          : 0;
+      modalHistoryDepth = Math.min(stateDepth, openModalStack.length);
+      while (openModalStack.length > stateDepth) {
+        closeModal(openModalStack[openModalStack.length - 1], { fromPopstate: true });
       }
     });
 
