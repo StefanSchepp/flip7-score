@@ -3,6 +3,7 @@
 
   const MAX_PLAYERS = 20;
   const DEFAULT_TARGET_SCORE = 200;
+  const MAX_ROUND_SCORE = 171;
   const STORAGE_KEY = 'flip7_score_v1';
 
   const state = loadState();
@@ -64,6 +65,7 @@
     editCellSub: document.getElementById('editCellSub'),
     editCellForm: document.getElementById('editCellForm'),
     editCellInput: document.getElementById('editCellInput'),
+    editCellError: document.getElementById('editCellError'),
     editCellCalcBtn: document.getElementById('editCellCalcBtn'),
 
     editPlayerModal: document.getElementById('editPlayerModal'),
@@ -190,6 +192,37 @@
     if (digits === '') return '';
     const num = Math.min(9999, parseInt(digits, 10));
     return String(num);
+  }
+
+  function isOverMaxRoundScore(raw) {
+    if (raw === undefined || raw === null || raw === '') return false;
+    const num = parseInt(String(raw), 10);
+    return !Number.isNaN(num) && num > MAX_ROUND_SCORE;
+  }
+
+  function getInvalidDraftPlayers() {
+    return state.players.filter((p) => isOverMaxRoundScore(state.draftScores[p.id]));
+  }
+
+  function updateRoundProgressSummary() {
+    const playerCount = state.players.length;
+    const enteredCount = state.players.filter((p) => {
+      const v = state.draftScores[p.id];
+      return v !== undefined && v !== '';
+    }).length;
+    const invalidCount = getInvalidDraftPlayers().length;
+
+    dom.enteredCountLabel.textContent = `${enteredCount} / ${playerCount} eingetragen`;
+    if (invalidCount > 0) {
+      dom.bottomBarSub.textContent = `Max. ${MAX_ROUND_SCORE} Punkte pro Runde möglich`;
+      dom.bottomBarSub.classList.add('is-error');
+    } else {
+      dom.bottomBarSub.classList.remove('is-error');
+      const missingCount = playerCount - enteredCount;
+      dom.bottomBarSub.textContent = missingCount === 0
+        ? 'Alle Spieler eingetragen'
+        : `${missingCount} offen (zählen als 0)`;
+    }
   }
 
   function getPlayerTotal(playerId) {
@@ -475,16 +508,8 @@
 
     if (hasPlayers) {
       dom.roundPill.textContent = `Runde ${roundNumber}`;
-      const enteredCount = state.players.filter((p) => {
-        const v = state.draftScores[p.id];
-        return v !== undefined && v !== '';
-      }).length;
-      dom.enteredCountLabel.textContent = `${enteredCount} / ${playerCount} eingetragen`;
       dom.bottomBarTitle.textContent = `Runde ${roundNumber} abschließen`;
-      const missingCount = playerCount - enteredCount;
-      dom.bottomBarSub.textContent = missingCount === 0
-        ? 'Alle Spieler eingetragen'
-        : `${missingCount} offen (zählen als 0)`;
+      updateRoundProgressSummary();
 
       renderPlayerList(totalsMap, ranksMap);
     } else {
@@ -520,24 +545,39 @@
       const hasDraft = draftRaw !== '';
       const draftNum = hasDraft ? Number(draftRaw) : 0;
       const isBusted = hasDraft && draftNum === 0;
+      const isInvalid = hasDraft && draftNum > MAX_ROUND_SCORE;
       const isLeader = maxScore > 0 && total === maxScore;
       const isDealer = player.id === dealerPlayerId;
       const pct = Math.min(100, Math.round((total / state.targetScore) * 100));
+      const remaining = state.targetScore - total;
+      const targetReached = remaining <= 0;
+      const targetDiffText = remaining > 0
+        ? `noch ${remaining}`
+        : remaining === 0
+          ? 'Ziel ✓'
+          : `Ziel +${Math.abs(remaining)}`;
+      const targetDiffTitle = remaining > 0
+        ? `Noch ${remaining} Punkte bis zum Ziel (${state.targetScore})`
+        : remaining === 0
+          ? `Ziel (${state.targetScore}) genau erreicht`
+          : `Ziel (${state.targetScore}) um ${Math.abs(remaining)} Punkte übertroffen`;
 
       const cardClasses = [
         'player-card',
         isLeader ? 'is-leader' : '',
-        hasDraft && !isBusted ? 'is-entered' : '',
+        hasDraft && !isBusted && !isInvalid ? 'is-entered' : '',
         isBusted ? 'is-busted' : '',
+        isInvalid ? 'is-invalid' : '',
       ].filter(Boolean).join(' ');
 
       const inputClasses = [
         'score-input',
-        hasDraft && !isBusted ? 'has-value' : '',
+        hasDraft && !isBusted && !isInvalid ? 'has-value' : '',
         isBusted ? 'is-bust-val' : '',
+        isInvalid ? 'is-invalid-val' : '',
       ].filter(Boolean).join(' ');
 
-      const deltaHtml = hasDraft
+      const deltaHtml = hasDraft && !isInvalid
         ? `<span class="player-preview-delta num ${isBusted ? 'is-zero' : ''}">+${draftNum}</span>`
         : '';
 
@@ -561,8 +601,11 @@
             </div>
           </div>
 
-          <div class="progress-track" aria-hidden="true">
-            <div class="progress-fill ${total >= state.targetScore ? 'reached' : ''}" style="width: ${pct}%"></div>
+          <div class="progress-row">
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill ${targetReached ? 'reached' : ''}" style="width: ${pct}%"></div>
+            </div>
+            <span class="target-diff num ${targetReached ? 'reached' : ''}" title="${targetDiffTitle}">${targetDiffText}</span>
           </div>
 
           <div class="score-controls">
@@ -577,6 +620,7 @@
                 class="${inputClasses}"
                 placeholder="Punkte…"
                 value="${escapeHtml(draftRaw)}"
+                aria-invalid="${isInvalid}"
                 data-player-id="${player.id}"
               >
             </div>
@@ -626,6 +670,9 @@
                 <circle cx="12" cy="19" r="2"/>
               </svg>
             </button>
+          </div>
+          <div class="score-error-hint${isInvalid ? '' : ' hidden'}" role="alert">
+            Maximal ${MAX_ROUND_SCORE} Punkte pro Runde möglich.
           </div>
         </article>
       `;
@@ -714,6 +761,18 @@
 
   function finishRound() {
     if (state.players.length === 0) return;
+
+    const invalidPlayers = getInvalidDraftPlayers();
+    if (invalidPlayers.length > 0) {
+      showToast(`Maximal ${MAX_ROUND_SCORE} Punkte pro Runde möglich`);
+      const firstInvalidInput = document.getElementById(`score_${invalidPlayers[0].id}`);
+      if (firstInvalidInput) {
+        firstInvalidInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        firstInvalidInput.focus();
+        firstInvalidInput.select();
+      }
+      return;
+    }
 
     const scores = {};
     for (const p of state.players) {
@@ -824,7 +883,12 @@
     editingCell = { roundIndex, playerId };
     dom.editCellSub.textContent = `${player.name} · Runde ${roundIndex + 1}`;
     const current = round.scores[playerId];
-    dom.editCellInput.value = typeof current === 'number' ? String(current) : '0';
+    const currentStr = typeof current === 'number' ? String(current) : '0';
+    dom.editCellInput.value = currentStr;
+    const isInvalid = isOverMaxRoundScore(currentStr);
+    dom.editCellInput.classList.toggle('is-invalid-val', isInvalid);
+    dom.editCellInput.setAttribute('aria-invalid', String(isInvalid));
+    dom.editCellError.classList.toggle('hidden', !isInvalid);
     openModal(dom.editCellModal);
     setTimeout(() => {
       dom.editCellInput.focus();
@@ -897,11 +961,20 @@
       const hasVal = cleaned !== '';
       const valNum = hasVal ? Number(cleaned) : 0;
       const isBust = hasVal && valNum === 0;
+      const isInvalid = hasVal && valNum > MAX_ROUND_SCORE;
 
-      input.classList.toggle('has-value', hasVal && !isBust);
+      input.classList.toggle('has-value', hasVal && !isBust && !isInvalid);
       input.classList.toggle('is-bust-val', isBust);
-      card.classList.toggle('is-entered', hasVal && !isBust);
+      input.classList.toggle('is-invalid-val', isInvalid);
+      input.setAttribute('aria-invalid', String(isInvalid));
+      card.classList.toggle('is-entered', hasVal && !isBust && !isInvalid);
       card.classList.toggle('is-busted', isBust);
+      card.classList.toggle('is-invalid', isInvalid);
+
+      const errorHint = card.querySelector('.score-error-hint');
+      if (errorHint) {
+        errorHint.classList.toggle('hidden', !isInvalid);
+      }
 
       const bustBtn = card.querySelector('.bust-btn');
       if (bustBtn) {
@@ -911,7 +984,7 @@
 
       const totalWrap = card.querySelector('.player-total-wrap');
       const existingDelta = totalWrap.querySelector('.player-preview-delta');
-      if (hasVal) {
+      if (hasVal && !isInvalid) {
         if (existingDelta) {
           existingDelta.textContent = `+${valNum}`;
           existingDelta.classList.toggle('is-zero', isBust);
@@ -925,15 +998,7 @@
         existingDelta.remove();
       }
 
-      const enteredCount = state.players.filter((p) => {
-        const v = state.draftScores[p.id];
-        return v !== undefined && v !== '';
-      }).length;
-      dom.enteredCountLabel.textContent = `${enteredCount} / ${state.players.length} eingetragen`;
-      const missingCount = state.players.length - enteredCount;
-      dom.bottomBarSub.textContent = missingCount === 0
-        ? 'Alle Spieler eingetragen'
-        : `${missingCount} offen (zählen als 0)`;
+      updateRoundProgressSummary();
     });
 
     // Enter key jumps to next score input
@@ -1038,7 +1103,12 @@
 
     // Edit Cell modal
     dom.editCellInput.addEventListener('input', () => {
-      dom.editCellInput.value = sanitizeScoreString(dom.editCellInput.value);
+      const cleaned = sanitizeScoreString(dom.editCellInput.value);
+      dom.editCellInput.value = cleaned;
+      const isInvalid = isOverMaxRoundScore(cleaned);
+      dom.editCellInput.classList.toggle('is-invalid-val', isInvalid);
+      dom.editCellInput.setAttribute('aria-invalid', String(isInvalid));
+      dom.editCellError.classList.toggle('hidden', !isInvalid);
     });
 
     dom.editCellForm.addEventListener('submit', (e) => {
@@ -1047,6 +1117,14 @@
       const round = state.rounds[editingCell.roundIndex];
       if (!round) return;
       const cleaned = sanitizeScoreString(dom.editCellInput.value);
+      if (isOverMaxRoundScore(cleaned)) {
+        dom.editCellInput.classList.add('is-invalid-val');
+        dom.editCellInput.setAttribute('aria-invalid', 'true');
+        dom.editCellError.classList.remove('hidden');
+        dom.editCellInput.focus();
+        dom.editCellInput.select();
+        return;
+      }
       round.scores[editingCell.playerId] = cleaned === '' ? 0 : parseInt(cleaned, 10);
       saveState();
       closeModal(dom.editCellModal);

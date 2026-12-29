@@ -530,7 +530,8 @@ select {
   border-color: var(--teal-border);
 }
 
-.player-card.is-busted {
+.player-card.is-busted,
+.player-card.is-invalid {
   border-color: var(--danger-card-border);
 }
 
@@ -631,12 +632,20 @@ select {
 }
 
 /* Progress Bar */
+.progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .progress-track {
+  flex: 1;
+  min-width: 0;
   height: 5px;
   border-radius: var(--radius-pill);
   background: var(--bg-subtle);
   overflow: hidden;
-  margin-bottom: 10px;
 }
 
 .progress-fill {
@@ -648,6 +657,18 @@ select {
 
 .progress-fill.reached {
   background: var(--coral);
+}
+
+.target-diff {
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.target-diff.reached {
+  color: var(--coral);
 }
 
 /* Round Score Controls */
@@ -689,10 +710,29 @@ select {
   background: var(--teal-input-bg);
 }
 
-.score-input.is-bust-val {
+.score-input.is-bust-val,
+.score-input.is-invalid-val {
   border-color: var(--danger-border);
   background: var(--danger-input-bg);
   color: var(--danger);
+}
+
+.score-input.is-invalid-val:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.score-error-hint {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--danger);
+  line-height: 1.3;
+}
+
+.bottom-bar-info span.is-error {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .bust-btn {
