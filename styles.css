@@ -560,12 +560,13 @@ select {
   color: var(--ink-secondary);
   font-size: 0.78rem;
   font-weight: 800;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.player-card.is-leader .rank-chip {
+.player-card.is-leader .rank-chip:not(.is-seat) {
   background: var(--gold-bg);
   color: var(--gold);
 }

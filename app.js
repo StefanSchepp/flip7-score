@@ -507,9 +507,15 @@
     const dealerPlayerId = state.players[state.dealerIndex]?.id;
     const maxScore = Math.max(0, ...totalsMap.values());
 
-    dom.playerList.innerHTML = orderedPlayers.map((player) => {
+    const isRankSort = state.sortBy === 'rank';
+
+    dom.playerList.innerHTML = orderedPlayers.map((player, index) => {
       const total = totalsMap.get(player.id) || 0;
       const rank = ranksMap.get(player.id) || 1;
+      const seatNumber = index + 1;
+      const chipText = isRankSort ? `#${rank}` : `${seatNumber}`;
+      const chipLabel = isRankSort ? `Platz ${rank}` : `Spieler ${seatNumber}`;
+      const chipClass = isRankSort ? 'rank-chip num' : 'rank-chip is-seat num';
       const draftRaw = state.draftScores[player.id] ?? '';
       const hasDraft = draftRaw !== '';
       const draftNum = hasDraft ? Number(draftRaw) : 0;
@@ -543,7 +549,7 @@
         <article class="${cardClasses}" data-player-id="${player.id}">
           <div class="player-top">
             <div class="player-identity">
-              <span class="rank-chip num" title="Platz ${rank}">#${rank}</span>
+              <span class="${chipClass}" title="${chipLabel}" aria-label="${chipLabel}">${chipText}</span>
               <button type="button" class="player-name-btn" data-action="edit-player" data-player-id="${player.id}" title="Spieler bearbeiten">
                 ${escapeHtml(player.name)}
               </button>
