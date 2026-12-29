@@ -81,6 +81,8 @@
     settingsModal: document.getElementById('settingsModal'),
     targetScoreInput: document.getElementById('targetScoreInput'),
     targetScoreError: document.getElementById('targetScoreError'),
+    wakeLockSettingsSection: document.getElementById('wakeLockSettingsSection'),
+    wakeLockToggle: document.getElementById('wakeLockToggle'),
     newGameKeepPlayersBtn: document.getElementById('newGameKeepPlayersBtn'),
     resetAllBtn: document.getElementById('resetAllBtn'),
 
@@ -102,6 +104,9 @@
   const openModalStack = [];
   let modalHistoryDepth = 0;
   let historySyncScheduled = false;
+  let isHistoryNavigating = false;
+  let historyNavFallbackTimer = null;
+  let wakeLockSentinel = null;
   let toastTimer = null;
   let deferredInstallPrompt = null;
 
@@ -116,6 +121,7 @@
       targetScore: DEFAULT_TARGET_SCORE,
       sortBy: 'seat',
       theme: 'system',
+      keepScreenAwake: false,
     };
   }
 
@@ -145,6 +151,7 @@
         targetScore,
         sortBy: parsed.sortBy === 'rank' ? 'rank' : 'seat',
         theme,
+        keepScreenAwake: Boolean(parsed.keepScreenAwake),
       };
     } catch {
       return defaultState();
@@ -330,6 +337,7 @@
   function syncModalHistory() {
     historySyncScheduled = false;
     if (!window.history || typeof window.history.pushState !== 'function') return;
+    if (isHistoryNavigating) return;
 
     const desired = openModalStack.length;
     if (desired > modalHistoryDepth) {
@@ -340,12 +348,18 @@
     } else if (desired < modalHistoryDepth) {
       const delta = desired - modalHistoryDepth;
       modalHistoryDepth = desired;
+      isHistoryNavigating = true;
+      clearTimeout(historyNavFallbackTimer);
+      historyNavFallbackTimer = setTimeout(() => {
+        isHistoryNavigating = false;
+        scheduleModalHistorySync();
+      }, 300);
       window.history.go(delta);
     }
   }
 
   function scheduleModalHistorySync() {
-    if (historySyncScheduled) return;
+    if (historySyncScheduled || isHistoryNavigating) return;
     historySyncScheduled = true;
     queueMicrotask(syncModalHistory);
   }
@@ -675,8 +689,10 @@
         : '';
 
       const dealerHtml = isDealer
-        ? `<span class="dealer-badge" title="Aktueller Kartengeber">🃏 Geber</span>`
+        ? `<button type="button" class="dealer-badge" data-action="edit-player" data-player-id="${player.id}" title="Aktueller Kartengeber — tippen zum Ändern">🃏 Geber</button>`
         : '';
+
+      const enterKeyHint = index === orderedPlayers.length - 1 ? 'done' : 'next';
 
       const controlsHtml = isGameOver
         ? ''
@@ -689,7 +705,7 @@
                 type="text"
                 inputmode="numeric"
                 pattern="[0-9]*"
-                enterkeyhint="next"
+                enterkeyhint="${enterKeyHint}"
                 class="${inputClasses}"
                 placeholder="Punkte…"
                 value="${escapeHtml(draftRaw)}"
@@ -922,6 +938,11 @@
 
   function undoLastRound() {
     if (state.rounds.length === 0) return;
+    if (hasUnsavedDrafts() && !isGameFinished()) {
+      if (!confirm('Ungespeicherte Punkte der aktuellen Runde gehen verloren. Letzte Runde wirklich rückgängig machen?')) {
+        return;
+      }
+    }
     const lastRound = state.rounds.pop();
     const restoredDrafts = {};
     for (const p of state.players) {
@@ -966,6 +987,7 @@
     state.targetScore = fresh.targetScore;
     state.sortBy = fresh.sortBy;
     state.theme = fresh.theme;
+    state.keepScreenAwake = fresh.keepScreenAwake;
     activeTab = 'play';
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -973,6 +995,7 @@
       // ignore
     }
     applyTheme();
+    syncWakeLock();
     closeModal(dom.settingsModal);
     render();
     showToast('Alles zurückgesetzt');
@@ -1230,9 +1253,10 @@
       } else if (mod === 'flip7') {
         if (calcState.numbers.size < 7) {
           showToast('Flip 7 (+15) gilt erst ab 7 verschiedenen Zahlenkarten');
-          return;
+        } else {
+          showToast('Bei 7 verschiedenen Zahlenkarten gilt Flip 7 (+15) automatisch');
         }
-        calcState.flip7 = !calcState.flip7;
+        return;
       } else {
         const val = Number(mod);
         if (calcState.bonuses.has(val)) {
@@ -1392,6 +1416,9 @@
       dom.targetScoreInput.classList.remove('is-invalid-val');
       dom.targetScoreInput.setAttribute('aria-invalid', 'false');
       dom.targetScoreError.classList.add('hidden');
+      if (dom.wakeLockToggle) {
+        dom.wakeLockToggle.checked = Boolean(state.keepScreenAwake);
+      }
       applyTheme();
       openModal(dom.settingsModal);
     });
@@ -1427,6 +1454,25 @@
       });
     }
 
+    function commitTargetScore(showConfirmation = false) {
+      const cleaned = sanitizeScoreString(dom.targetScoreInput.value);
+      dom.targetScoreInput.value = cleaned;
+      const val = parseInt(cleaned, 10);
+      const isInvalid = cleaned === '' || Number.isNaN(val) || val < 10;
+      dom.targetScoreInput.classList.toggle('is-invalid-val', isInvalid);
+      dom.targetScoreInput.setAttribute('aria-invalid', String(isInvalid));
+      dom.targetScoreError.classList.toggle('hidden', !isInvalid);
+      if (!isInvalid && val !== state.targetScore) {
+        state.targetScore = val;
+        saveState();
+        render();
+        if (showConfirmation) {
+          showToast(`Zielpunktzahl: ${val}`);
+        }
+      }
+      return !isInvalid;
+    }
+
     dom.targetScoreInput.addEventListener('input', () => {
       const cleaned = sanitizeScoreString(dom.targetScoreInput.value);
       dom.targetScoreInput.value = cleaned;
@@ -1435,13 +1481,16 @@
       dom.targetScoreInput.classList.toggle('is-invalid-val', isInvalid);
       dom.targetScoreInput.setAttribute('aria-invalid', String(isInvalid));
       dom.targetScoreError.classList.toggle('hidden', !isInvalid);
-      if (!isInvalid) {
-        state.targetScore = val;
-        if (isGameFinished()) {
-          state.draftScores = {};
+    });
+
+    dom.targetScoreInput.addEventListener('change', () => commitTargetScore(true));
+    dom.targetScoreInput.addEventListener('blur', () => commitTargetScore(false));
+    dom.targetScoreInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (commitTargetScore(true)) {
+          dom.targetScoreInput.blur();
         }
-        saveState();
-        render();
       }
     });
 
@@ -1454,15 +1503,25 @@
           dom.targetScoreInput.classList.remove('is-invalid-val');
           dom.targetScoreInput.setAttribute('aria-invalid', 'false');
           dom.targetScoreError.classList.add('hidden');
-          if (isGameFinished()) {
-            state.draftScores = {};
-          }
           saveState();
           render();
           showToast(`Zielpunktzahl: ${val}`);
         }
       });
     });
+
+    if (dom.wakeLockToggle) {
+      dom.wakeLockToggle.addEventListener('change', async () => {
+        state.keepScreenAwake = dom.wakeLockToggle.checked;
+        saveState();
+        const active = await syncWakeLock();
+        if (state.keepScreenAwake) {
+          showToast(active ? 'Display bleibt wach' : 'Display-Sperre konnte nicht aktiviert werden');
+        } else {
+          showToast('Display-Sperre deaktiviert');
+        }
+      });
+    }
 
     dom.newGameKeepPlayersBtn.addEventListener('click', startNewGameKeepPlayers);
     dom.resetAllBtn.addEventListener('click', resetAll);
@@ -1503,6 +1562,13 @@
         e.state && typeof e.state.flip7ModalDepth === 'number'
           ? e.state.flip7ModalDepth
           : 0;
+      if (isHistoryNavigating) {
+        clearTimeout(historyNavFallbackTimer);
+        isHistoryNavigating = false;
+        modalHistoryDepth = stateDepth;
+        scheduleModalHistorySync();
+        return;
+      }
       modalHistoryDepth = Math.min(stateDepth, openModalStack.length);
       while (openModalStack.length > stateDepth) {
         closeModal(openModalStack[openModalStack.length - 1], { fromPopstate: true });
@@ -1635,10 +1701,81 @@
     }
   }
 
+  // --- Screen Wake Lock ---
+
+  function isWakeLockSupported() {
+    return Boolean(
+      typeof navigator !== 'undefined' &&
+      navigator.wakeLock &&
+      typeof navigator.wakeLock.request === 'function'
+    );
+  }
+
+  async function syncWakeLock() {
+    if (!isWakeLockSupported()) return false;
+
+    if (!state.keepScreenAwake) {
+      if (wakeLockSentinel) {
+        const sentinel = wakeLockSentinel;
+        wakeLockSentinel = null;
+        try {
+          await sentinel.release();
+        } catch {
+          // Ignore release errors
+        }
+      }
+      return false;
+    }
+
+    if (document.visibilityState !== 'visible') return false;
+    if (wakeLockSentinel && !wakeLockSentinel.released) return true;
+
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (wakeLockSentinel === sentinel) {
+          wakeLockSentinel = null;
+        }
+      });
+      return true;
+    } catch {
+      wakeLockSentinel = null;
+      return false;
+    }
+  }
+
+  function initWakeLock() {
+    if (!isWakeLockSupported()) {
+      if (dom.wakeLockSettingsSection) {
+        dom.wakeLockSettingsSection.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (dom.wakeLockSettingsSection) {
+      dom.wakeLockSettingsSection.classList.remove('hidden');
+    }
+    if (dom.wakeLockToggle) {
+      dom.wakeLockToggle.checked = Boolean(state.keepScreenAwake);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.keepScreenAwake) {
+        syncWakeLock();
+      }
+    });
+
+    if (state.keepScreenAwake) {
+      syncWakeLock();
+    }
+  }
+
   // --- Init ---
   initCalculatorGrid();
   applyTheme();
   bindEvents();
+  initWakeLock();
   initPwa();
   render();
 })();

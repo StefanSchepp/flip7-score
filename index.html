@@ -273,10 +273,10 @@
         <button type="button" class="close-btn" data-close-modal="editPlayerModal" aria-label="Schließen">&times;</button>
       </div>
 
-      <form id="editPlayerForm" autocomplete="off">
+      <form id="editPlayerForm" autocomplete="off" novalidate>
         <div class="field-group">
           <label for="editPlayerNameInput" class="field-label">Name</label>
-          <input type="text" id="editPlayerNameInput" class="text-input" maxlength="28" required>
+          <input type="text" id="editPlayerNameInput" class="text-input" maxlength="28">
           <div id="editPlayerError" class="score-error-hint hidden" role="alert"></div>
         </div>
 
@@ -336,6 +336,20 @@
           <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="150">150</button>
           <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="200">200</button>
           <button type="button" class="btn btn-secondary btn-sm target-preset-btn" data-target="300">300</button>
+        </div>
+      </div>
+
+      <div id="wakeLockSettingsSection" class="hidden">
+        <div class="divider"></div>
+        <div class="field-group wake-lock-row">
+          <div class="wake-lock-copy">
+            <label for="wakeLockToggle" class="field-label" style="margin-bottom: 2px;">Display wach halten</label>
+            <span class="wake-lock-hint">Verhindert, dass sich der Bildschirm am Spieltisch ausschaltet.</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="wakeLockToggle">
+            <span class="switch-slider" aria-hidden="true"></span>
+          </label>
         </div>
       </div>
 

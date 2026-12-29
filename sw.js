@@ -1,6 +1,6 @@
 /* Flip 7 Score — Service Worker for offline caching & PWA installability */
 
-const CACHE_NAME = 'flip7-score-v2';
+const CACHE_NAME = 'flip7-score-v3';
 const FONT_CACHE_NAME = 'flip7-fonts-v1';
 
 const APP_SHELL = [
@@ -74,32 +74,25 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin requests
   if (url.origin !== self.location.origin) return;
 
-  // Stale-while-revalidate for same-origin app files: instant offline-ready load + background refresh
+  // Network-first for same-origin app files: fresh updates immediately when online, instant cache fallback offline
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(request).then((cached) => {
-        const networkPromise = fetch(request)
-          .then((response) => {
-            if (response && response.ok && response.type === 'basic') {
-              cache.put(request, response.clone());
-            }
-            return response;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(networkPromise);
-          return cached;
-        }
-
-        return networkPromise.then((response) => {
-          if (response) return response;
-          if (request.mode === 'navigate') {
-            return cache.match('./index.html');
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            cache.put(request, response.clone());
           }
-          return new Response('', { status: 504 });
-        });
-      })
+          return response;
+        })
+        .catch(() =>
+          cache.match(request).then((cached) => {
+            if (cached) return cached;
+            if (request.mode === 'navigate') {
+              return cache.match('./index.html');
+            }
+            return new Response('', { status: 504 });
+          })
+        )
     )
   );
 });
